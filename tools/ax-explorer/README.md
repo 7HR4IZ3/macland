@@ -29,6 +29,7 @@ axe dump --app "Google Chrome" --enhanced-ui --menubar
 
 axe bench                                  # default set: Finder, Notes, Mail, Safari, System Settings, Chrome, Slack, VS Code
 axe bench --apps "Finder,Notes,Xcode" --repeat 5 --visible-only
+axe bench --styles                         # also read fonts and colours of text elements (measures the cost)
 
 axe watch --app Notes --seconds 30         # log AX notifications while you use the app
 ```
@@ -40,6 +41,7 @@ axe watch --app Notes --seconds 30         # log AX notifications while you use 
 - **Elements and read time.** Is a typical window under ~100 ms? How much does `--visible-only` help on big lists?
 - **Regions needing pixels.** Large childless groups/images: content with no structure that will need pixel patches. The pixel-area column shows how much of the largest window that covers.
 - **Electron and Chromium.** Compare element counts with and without `--electron` / `--enhanced-ui`.
+- **Style cost.** Compare read times with and without `--styles`: that's the extra price of fonts and colours (see [data model](../../docs/data-model.md)). How many unique styles does a window really use?
 - **Notifications.** Use `watch` while typing, scrolling, switching tabs and opening menus. Which events never fire? That decides how much periodic re-reading the host needs.
 
 ## JSON shape

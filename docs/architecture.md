@@ -70,7 +70,7 @@ Details in [semantic-streaming.md](semantic-streaming.md).
 
 ## Protocol (draft)
 
-Defined once in `proto/`, generated for Kotlin (Wire) and Swift (swift-protobuf).
+Defined once in `proto/`, generated for Kotlin (Wire) and Swift (swift-protobuf). The window model (nodes, snapshots, patches, styles) is specified in [data-model.md](data-model.md), which supersedes the `Element` sketch below; the message envelopes here are still a draft until the channels part is decided.
 
 ```proto
 message HostToClient {

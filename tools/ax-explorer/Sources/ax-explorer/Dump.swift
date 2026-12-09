@@ -21,7 +21,19 @@ struct AXNode: Codable {
     var childCount: Int = 0
     var omittedChildren: Int? = nil   // skipped by --visible-only, --max-depth or --max-elements
     var needsPixels: Bool? = nil      // large leaf with no semantic content
+    var style: TextStyle? = nil       // with --styles, text elements only
     var children: [AXNode]? = nil
+}
+
+struct TextStyle: Codable {
+    var font: String? = nil           // PostScript name, e.g. "SFPro-Regular"
+    var family: String? = nil
+    var size: Double? = nil           // points
+    var color: String? = nil          // "#RRGGBBAA", sRGB
+    var background: String? = nil
+    var runs: Int = 0                 // style runs in the sampled range
+
+    var key: String { "\(font ?? "")|\(size ?? 0)|\(color ?? "")|\(background ?? "")" }
 }
 
 struct WindowDump: Codable {
@@ -32,6 +44,9 @@ struct WindowDump: Codable {
     var readMs: Double
     var needsPixelsRegions: Int
     var needsPixelsAreaRatio: Double?
+    var styledElements: Int?
+    var uniqueStyles: Int?
+    var styleMs: Double?
     var tree: AXNode
 }
 
@@ -43,6 +58,9 @@ struct Totals: Codable {
     var axErrors: Int
     var axTimeouts: Int
     var needsPixelsRegions: Int
+    var styledElements: Int?
+    var uniqueStyles: Int?
+    var styleMs: Double?
     var roleCounts: [String: Int]
 }
 
@@ -68,6 +86,7 @@ struct DumpOptions {
     var includeActions = true
     var includeMenuBar = false
     var focusedWindowOnly = false
+    var includeStyles = false
     var maxStringLength = 200
 
     var summary: [String: String] {
@@ -79,6 +98,7 @@ struct DumpOptions {
             "actions": "\(includeActions)",
             "menuBar": "\(includeMenuBar)",
             "focusedWindowOnly": "\(focusedWindowOnly)",
+            "styles": "\(includeStyles)",
         ]
     }
 }
@@ -100,6 +120,9 @@ final class TreeWalker {
     var roleCounts: [String: Int] = [:]
     var needsPixelsCount = 0
     var needsPixelsArea: Double = 0
+    var styledCount = 0
+    var styleKeys = Set<String>()
+    var styleNanos: UInt64 = 0
 
     static let attributes = [
         Attr.role, Attr.subrole, Attr.title, Attr.description, Attr.help, Attr.value,
@@ -112,6 +135,8 @@ final class TreeWalker {
         "AXGroup", "AXImage", "AXUnknown", "AXLayoutArea", "AXLayoutItem",
         "AXScrollArea", "AXSplitGroup", "AXWebArea",
     ]
+
+    static let textRoles: Set<String> = ["AXStaticText", "AXTextField", "AXTextArea", "AXComboBox"]
 
     init(ax: AXClient, opts: DumpOptions) {
         self.ax = ax
@@ -152,6 +177,16 @@ final class TreeWalker {
         if axBool(a[Attr.focused]) == true { node.focused = true }
         if axBool(a[Attr.selected]) == true { node.selected = true }
 
+        if opts.includeStyles, !isSecure, Self.textRoles.contains(role) {
+            let start = DispatchTime.now()
+            if let style = readStyle(element) {
+                node.style = style
+                styledCount += 1
+                styleKeys.insert(style.key)
+            }
+            styleNanos &+= DispatchTime.now().uptimeNanoseconds &- start.uptimeNanoseconds
+        }
+
         if opts.includeActions {
             let actions = ax.actionNames(element)
             if !actions.isEmpty { node.actions = actions }
@@ -187,6 +222,38 @@ final class TreeWalker {
             needsPixelsArea += area
         }
         return node
+    }
+
+    /// Text styling via AXAttributedStringForRange: style at the first character, plus the run count
+    /// over the first 500 characters.
+    private func readStyle(_ element: AXUIElement) -> TextStyle? {
+        let count = (ax.attribute(element, "AXNumberOfCharacters") as? NSNumber)?.intValue ?? 0
+        guard count > 0 else { return nil }
+        var range = CFRange(location: 0, length: min(count, 500))
+        guard let parameter = AXValueCreate(.cfRange, &range),
+              let value = ax.parameterized(element, "AXAttributedStringForRange", parameter),
+              let attributed = value as? NSAttributedString,
+              attributed.length > 0 else { return nil }
+
+        let attrs = attributed.attributes(at: 0, effectiveRange: nil)
+        var style = TextStyle()
+        if let font = attrs[NSAttributedString.Key("AXFont")] as? [String: Any] {
+            style.font = font["AXFontName"] as? String
+            style.family = font["AXFontFamily"] as? String
+            style.size = (font["AXFontSize"] as? NSNumber).map { round1($0.doubleValue) }
+        }
+        if let fg = attrs[NSAttributedString.Key("AXForegroundColor")] {
+            style.color = hexColor(fg as AnyObject)
+        }
+        if let bg = attrs[NSAttributedString.Key("AXBackgroundColor")] {
+            style.background = hexColor(bg as AnyObject)
+        }
+        var runs = 0
+        attributed.enumerateAttributes(in: NSRange(location: 0, length: attributed.length), options: []) { _, _, _ in
+            runs += 1
+        }
+        style.runs = runs
+        return style
     }
 
     /// For big lists and tables, keep only what's on screen (plus non-row children such as headers).
@@ -226,6 +293,9 @@ func dumpTree(_ root: AXUIElement, client: AXClient, opts: DumpOptions) -> (Wind
         readMs: round1(readMs),
         needsPixelsRegions: walker.needsPixelsCount,
         needsPixelsAreaRatio: ratio,
+        styledElements: opts.includeStyles ? walker.styledCount : nil,
+        uniqueStyles: opts.includeStyles ? walker.styleKeys.count : nil,
+        styleMs: opts.includeStyles ? round1(Double(walker.styleNanos) / 1_000_000) : nil,
         tree: tree
     )
     return (dump, walker)
@@ -273,10 +343,16 @@ func dumpApp(_ app: NSRunningApplication, opts: DumpOptions, enableFlags: [Strin
     var roleCounts: [String: Int] = [:]
     var needsPixels = 0
     var elements = 0
+    var styled = 0
+    var styleKeys = Set<String>()
+    var styleNanos: UInt64 = 0
 
     func absorb(_ walker: TreeWalker) {
         elements += walker.elementCount
         needsPixels += walker.needsPixelsCount
+        styled += walker.styledCount
+        styleKeys.formUnion(walker.styleKeys)
+        styleNanos &+= walker.styleNanos
         for (role, count) in walker.roleCounts { roleCounts[role, default: 0] += count }
     }
 
@@ -301,6 +377,9 @@ func dumpApp(_ app: NSRunningApplication, opts: DumpOptions, enableFlags: [Strin
         axErrors: client.errors,
         axTimeouts: client.timeouts,
         needsPixelsRegions: needsPixels,
+        styledElements: opts.includeStyles ? styled : nil,
+        uniqueStyles: opts.includeStyles ? styleKeys.count : nil,
+        styleMs: opts.includeStyles ? round1(Double(styleNanos) / 1_000_000) : nil,
         roleCounts: roleCounts
     )
 
@@ -329,4 +408,5 @@ func summaryLine(_ dump: AppDump) -> String {
     return "\(dump.app): \(dump.windows.count) window(s), \(t.elements) elements, depth \(maxDepth), "
         + "read \(t.readMs) ms (\(t.axCalls) AX calls, \(t.axErrors) errors, \(t.axTimeouts) timeouts), "
         + "\(t.needsPixelsRegions) region(s) needing pixels"
+        + (t.styledElements.map { ", \($0) styled text elements (\(t.uniqueStyles ?? 0) unique styles, \(t.styleMs ?? 0) ms)" } ?? "")
 }

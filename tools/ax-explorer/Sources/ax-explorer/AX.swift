@@ -49,7 +49,7 @@ final class AXClient {
 
     private func track(_ err: AXError) {
         switch err {
-        case .success, .noValue, .attributeUnsupported:
+        case .success, .noValue, .attributeUnsupported, .parameterizedAttributeUnsupported:
             break
         case .cannotComplete:
             timeouts += 1
@@ -78,6 +78,13 @@ final class AXClient {
             out[names[index]] = value
         }
         return out
+    }
+
+    func parameterized(_ el: AXUIElement, _ name: String, _ parameter: CFTypeRef) -> CFTypeRef? {
+        var value: CFTypeRef?
+        let err = timed { AXUIElementCopyParameterizedAttributeValue(el, name as CFString, parameter, &value) }
+        track(err)
+        return err == .success ? value : nil
     }
 
     func actionNames(_ el: AXUIElement) -> [String] {
@@ -144,6 +151,19 @@ func describeValue(_ value: CFTypeRef, max: Int) -> String? {
     if let array = value as? [AnyObject] { return "<array of \(array.count)>" }
     if let url = value as? URL { return clip(url.absoluteString, max: max) }
     return "<other>"
+}
+
+/// "#RRGGBBAA" in sRGB for a CGColor, or nil for anything else.
+func hexColor(_ value: AnyObject) -> String? {
+    guard CFGetTypeID(value) == CGColor.typeID else { return nil }
+    let color = value as! CGColor
+    let srgb = CGColorSpace(name: CGColorSpace.sRGB).flatMap {
+        color.converted(to: $0, intent: .defaultIntent, options: nil)
+    } ?? color
+    guard let c = srgb.components, !c.isEmpty else { return nil }
+    let rgb: [CGFloat] = c.count >= 3 ? [c[0], c[1], c[2]] : [c[0], c[0], c[0]]
+    let bytes = (rgb + [srgb.alpha]).map { Int((max(0, min(1, $0)) * 255).rounded()) }
+    return "#" + bytes.map { String(format: "%02X", $0) }.joined()
 }
 
 func axErrorName(_ err: AXError) -> String {

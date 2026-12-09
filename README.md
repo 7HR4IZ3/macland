@@ -17,6 +17,7 @@ The result: crisp text even on low-resolution phones, tiny bandwidth, gaze targe
 | --- | --- |
 | [Vision](docs/vision.md) | Product concept, modes, input, spatial and shell features |
 | [Architecture](docs/architecture.md) | Platform split, client renderer, host, transport, protocol |
+| [Data model](docs/data-model.md) | Node table, patches, styles, encoding: light and low-bandwidth |
 | [Semantic streaming](docs/semantic-streaming.md) | Rebuilding Mac UI from the accessibility tree, in detail |
 | [Roadmap](docs/roadmap.md) | De-risking spikes, phases, exit criteria, risks |
 | [Decisions](docs/decisions.md) | What's decided, what's proposed, open questions |

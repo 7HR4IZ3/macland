@@ -33,7 +33,14 @@ Shared Kotlin owns all logic (protocol, scene graph, window manager, dwell/input
 ## Current status
 
 - `docs/`: design docs, done.
-- `tools/ax-explorer/`: Swift CLI for spike S1 (`list`, `dump`, `bench`, `watch`). **Written but never compiled.** It was authored in a Linux sandbox with no macOS SDK, so expect possible compile errors on the first `swift build`. Fix them minimally and keep behaviour as documented in its README.
+- `tools/ax-explorer/`: Swift CLI for spike S1 (`list`, `dump`, `bench`, `watch`; `--styles` measures the cost of reading fonts and colours). **Written but never compiled.** It was authored in a Linux sandbox with no macOS SDK, so expect possible compile errors on the first `swift build`. Fix them minimally and keep behaviour as documented in its README.
+
+## Design discussion (in progress)
+
+The owner is going through the system part by part, in this order, deciding each one: 1. data model, 2. capture, 3. sync and action channels, 4. scene and layout, 5. rendering, 6. sensors and interaction, 7. action router, 8. cross-cutting (pairing, security, performance targets, testing). Decisions go in `docs/decisions.md` and each part gets its own doc.
+
+- **1. Data model: decided** → `docs/data-model.md` (D7–D19). Light and low-bandwidth: flat node table, field-level patches on a ~30 Hz tick, per-window level of detail, protobuf, fonts and colours in v1 via session style tables.
+- **2. Capture: next.**
 
 ## Next steps, in order
 

@@ -27,6 +27,7 @@ DUMP OPTIONS
   --max-elements N    default 20000
   --no-values         don't record element values
   --no-actions        don't record action names (fewer AX calls)
+  --styles            read text styles (font, size, colours) of text elements
   --timeout SECONDS   AX messaging timeout per call (default 2)
   --electron          set AXManualAccessibility first (exposes Electron trees)
   --no-electron       bench only: don't set AXManualAccessibility
@@ -106,6 +107,7 @@ while argIndex < arguments.count {
     case "--max-elements": opts.maxElements = nextInt(arg)
     case "--no-values": opts.includeValues = false
     case "--no-actions": opts.includeActions = false
+    case "--styles": opts.includeStyles = true
     case "--timeout": timeout = Float(nextDouble(arg))
     case "--electron": enable.electron = true
     case "--no-electron": benchElectron = false
@@ -209,13 +211,13 @@ case "dump":
 case "bench":
     requireTrust()
     var rows: [String] = []
-    rows.append("| App | Windows | Elements | Max depth | Cold read (ms) | Warm read, median (ms) | AX calls | Errors | Timeouts | Regions needing pixels | Pixel area (largest window) | Top roles |")
-    rows.append("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |")
+    rows.append("| App | Windows | Elements | Max depth | Cold read (ms) | Warm read, median (ms) | AX calls | Errors | Timeouts | Regions needing pixels | Pixel area (largest window) | Styled text (elements / unique / ms) | Top roles |")
+    rows.append("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |")
 
     for name in benchApps {
         guard let app = findApp(name) else {
             eprint("\(name): not running, skipped")
-            rows.append("| \(name) | not running | | | | | | | | | | |")
+            rows.append("| \(name) | not running | | | | | | | | | | | |")
             continue
         }
         var benchEnable = enable
@@ -242,10 +244,11 @@ case "bench":
         let depth = dump.windows.map(\.maxDepth).max() ?? 0
         let largest = dump.windows.max(by: { $0.elements < $1.elements })
         let pixelArea = largest?.needsPixelsAreaRatio.map { "\(Int(($0 * 100).rounded()))%" } ?? "n/a"
+        let styles = t.styledElements.map { "\($0) / \(t.uniqueStyles ?? 0) / \(t.styleMs ?? 0)" } ?? "off"
         let topRoles = t.roleCounts.sorted { $0.value > $1.value }.prefix(5)
             .map { "\($0.key.replacingOccurrences(of: "AX", with: "")) \($0.value)" }
             .joined(separator: ", ")
-        rows.append("| \(dump.app) | \(dump.windows.count) | \(t.elements) | \(depth) | \(cold) | \(warm) | \(t.axCalls) | \(t.axErrors) | \(t.axTimeouts) | \(t.needsPixelsRegions) | \(pixelArea) | \(topRoles) |")
+        rows.append("| \(dump.app) | \(dump.windows.count) | \(t.elements) | \(depth) | \(cold) | \(warm) | \(t.axCalls) | \(t.axErrors) | \(t.axTimeouts) | \(t.needsPixelsRegions) | \(pixelArea) | \(styles) | \(topRoles) |")
     }
 
     let host = ProcessInfo.processInfo

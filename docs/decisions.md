@@ -11,13 +11,33 @@
 | D5 | **Open source.** |
 | D6 | **Project name: MACLand** (repo `macland`), public. |
 
+### Data model ([data-model.md](data-model.md)), decided 2026-12-09
+
+Goal: light, fast, low bandwidth.
+
+| # | Decision |
+| --- | --- |
+| D7 | **Flat node table** per window; snapshots in tree pre-order with child counts (parents implied); patches use explicit parent + index; per-window revision numbers with resync on mismatch. |
+| D8 | **Compact fields:** host-assigned uint32 IDs (session-scoped, never reused), 1-byte component kinds, bitfields for flags, bitmask for actions. |
+| D9 | **Per-window level of detail** (`off` / `summary` / `full`) driven by what's in view. |
+| D10 | **Host-side pruning** (collapse empty wrapper groups, drop hidden/offscreen) and **list virtualization** (visible rows + total count, ranges on demand). |
+| D11 | **Field-level patches on a ~30 Hz tick**, last value wins; changes caused by the user's own action are sent immediately. |
+| D12 | **Frames relative to the parent**, plus scroll offsets and content size on scroll containers. |
+| D13 | **Text deltas**, lazy loading of long text (visible range), **content-addressed icons/images** on a low-priority stream. |
+| D14 | **Protobuf** (Wire for the KMP client, swift-protobuf for the Mac host); **compress snapshots only**. |
+| D15 | **Fonts and colours in v1.** Text styles from `AXAttributedStringForRange`, normalized on the host, sent once via session **font and style tables**; nodes reference a style ID. |
+| D16 | **Non-text colours sampled from low-resolution window captures**, on layout change only; accent colour and appearance sent once. |
+| D17 | **Font mapping on the client** (system → system, common families → open-licence lookalikes, else generic class); no font files sent. |
+| D18 | **Faithful and Spatial colour modes** per window, both with automatic contrast correction and a minimum text size. |
+| D19 | **Styles load after structure**, only for full-detail panels, cached until text changes. `ax-explorer --styles` measures the cost. |
+
 ## Proposed (not yet confirmed)
 
 | # | Proposal | Why |
 | --- | --- | --- |
 | P1 | iOS client first, Android after the shared core proves out | Test device is an iPhone 11 |
 | P2 | Mac host in Swift | ScreenCaptureKit, AX API, CGEvent, VideoToolbox have no Kotlin equivalent |
-| P3 | Protocol in protobuf (Wire for Kotlin, swift-protobuf for Swift) | One schema, no drift between host and clients |
+| P3 | ~~Protocol in protobuf~~ → decided, see D14 | |
 | P4 | WebSocket transport first; video channel later | Tree diffs are small; video only needed for pixel mode |
 | P5 | Faithful mode before spatial mode | Proves the pipeline before layout heuristics |
 | P6 | Apache-2.0 license | Matches the Cardboard SDK; permissive for contributors |
