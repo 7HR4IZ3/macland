@@ -1,0 +1,50 @@
+# MACLand: agent context
+
+Read this first. It's the hand-off from the planning session that created this repo.
+
+## What this is
+
+An open-source, visionOS-inspired spatial OS for phones in Cardboard-style VR viewers, with a Mac as the host.
+
+- **Client (phone in a viewer):** head-gaze reticle, dwell-to-select, viewer-button click, rear-camera pinch, passthrough, room-anchored panels. iOS first, Android after.
+- **Host (Mac):** reads each app's **macOS accessibility (AX) tree** (the same structure VoiceOver and computer-use agents use) and streams it as structured UI. The client **rebuilds every window as native spatial UI** and sends interactions back as AX actions. Pixels (ScreenCaptureKit) are only a fallback for regions with no structure. This "semantic streaming" idea is the project's core differentiator: sharp text on low-res phones, tiny bandwidth, gaze that snaps to real controls, Mac apps re-laid-out for space.
+
+Full design: `docs/vision.md`, `docs/architecture.md`, `docs/semantic-streaming.md`, `docs/roadmap.md`, `docs/decisions.md`.
+
+## Decisions the owner has made
+
+- Clients target **iOS and Android**. Test device: **iPhone 11**. Host/dev machine: **MacBook Air M1**.
+- **Kotlin Multiplatform + Compose Multiplatform** for clients, native code where needed. Go fully native per platform only if Kotlin proves too limiting.
+- **Semantic streaming** from the AX tree, not just window video.
+- **Open source**, public repo `7HR4IZ3/macland`.
+
+Everything listed as "Proposed" in `docs/decisions.md` is a suggestion, not confirmed (Swift host, protobuf, WebSocket first, Apache-2.0, etc.).
+
+## Architecture in one paragraph
+
+Shared Kotlin owns all logic (protocol, scene graph, window manager, dwell/input state machine, pairing). Each frame it emits a scene list that thin native renderers draw (Metal on iOS, OpenGL ES on Android), with the Cardboard SDK for lens distortion. Streamed UI is rendered by Compose into panel textures. **Known risk:** Android can render Compose straight into a GL texture, but iOS has no clean path into a Metal texture (offscreen draw + copy). That's spike S2; fallback is drawing panels with Skia/Skiko directly. The Mac host is Swift (AX API, ScreenCaptureKit, CGEvent).
+
+## Prior work by the owner to reuse
+
+- **VRMac:** macOS → Android spatial desktop (Swift, ScreenCaptureKit, WebRTC, Kotlin, OpenGL ES, ARCore). Reuse its capture/WebRTC pipeline and GLES renderer.
+- **MACLand (earlier prototype):** visionOS-style shell on iPhone + Cardboard.
+- **Transferly:** QR pairing pattern.
+
+## Current status
+
+- `docs/`: design docs, done.
+- `tools/ax-explorer/`: Swift CLI for spike S1 (`list`, `dump`, `bench`, `watch`). **Written but never compiled.** It was authored in a Linux sandbox with no macOS SDK, so expect possible compile errors on the first `swift build`. Fix them minimally and keep behaviour as documented in its README.
+
+## Next steps, in order
+
+1. `cd tools/ax-explorer && swift build -c release`; fix any compile errors.
+2. Make sure the terminal app has Accessibility permission, then run `ax-explorer bench` (and `--visible-only`, `--electron` / `--enhanced-ui` variants) and `ax-explorer watch` on a few apps.
+3. Use `ax-dumps/summary.md` to fill in the **App coverage** table and **Performance targets** in `docs/semantic-streaming.md` with measured numbers. Do **not** commit raw dumps: they can contain personal content (`ax-dumps/` is git-ignored).
+4. Then spikes S2 (Compose → Metal texture on iPhone 11), S3 (Cardboard SDK on iPhone 11), S4 (transport latency). See `docs/roadmap.md`.
+5. Then Phase 1: Mac host core.
+
+## Conventions
+
+- Keep the docs current: when a spike answers a question, update the relevant doc and `docs/decisions.md`.
+- Small, focused commits with descriptive messages. Commit to `main` until there's a reason for branches.
+- Prefer zero or few dependencies in spikes.
