@@ -1,0 +1,45 @@
+# MACLand
+
+A visionOS-inspired spatial OS for phones in Cardboard-style VR viewers, with your Mac as the host.
+
+> **Status:** planning. No code yet. These docs capture the design so far.
+
+## The idea
+
+- **Client (iOS first, then Android):** a spatial shell you wear in a cheap phone viewer. Head-gaze reticle, dwell-to-select, pinch via the rear camera, passthrough, windows anchored in your room.
+- **Host (macOS):** instead of mirroring pixels, the host reads each Mac app's **accessibility tree** (the same structure VoiceOver and computer-use agents rely on) and streams it as structured UI. The client **rebuilds every window as native spatial UI** and sends interactions back as accessibility actions. Pixels are streamed only where there is no structure (images, video, canvases).
+
+The result: crisp text even on low-resolution phones, tiny bandwidth, gaze targets that snap to real controls, and Mac apps that can be re-laid-out for space (toolbars as ornaments, the menu bar as a gaze menu, sidebars as separate panels).
+
+## Docs
+
+| Doc | What's in it |
+| --- | --- |
+| [Vision](docs/vision.md) | Product concept, modes, input, spatial and shell features |
+| [Architecture](docs/architecture.md) | Platform split, client renderer, host, transport, protocol |
+| [Semantic streaming](docs/semantic-streaming.md) | Rebuilding Mac UI from the accessibility tree, in detail |
+| [Roadmap](docs/roadmap.md) | De-risking spikes, phases, exit criteria, risks |
+| [Decisions](docs/decisions.md) | What's decided, what's proposed, open questions |
+
+## First target hardware
+
+- iPhone 11 (A13, 4 GB RAM, 1792×828 LCD at 60 Hz)
+- MacBook Air M1 (host and dev machine)
+- Any Cardboard-style viewer, ideally with a cutout for the rear camera
+
+## Planned repo layout
+
+```
+proto/        protobuf schemas (single source of truth for host and clients)
+shared/       Kotlin Multiplatform core: protocol, scene, window manager, input, pairing
+shared-ui/    Compose Multiplatform: flat screens + component renderer for streamed UI
+ios/          Swift: Metal renderer, ARKit, Vision, Cardboard SDK glue
+android/      Kotlin: OpenGL ES renderer, ARCore, MediaPipe, Cardboard SDK glue
+mac-host/     Swift: menu-bar app; accessibility reader, ScreenCaptureKit, action router
+tools/        spikes and dev tools (e.g. the AX explorer)
+docs/         design docs
+```
+
+## License
+
+Open source. License not chosen yet (see [Decisions](docs/decisions.md)).
