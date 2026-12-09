@@ -1,0 +1,19 @@
+# macOS
+.DS_Store
+
+# Swift Package Manager / Xcode
+.build/
+.swiftpm/
+*.xcodeproj/xcuserdata/
+DerivedData/
+
+# Gradle / Kotlin / Android
+.gradle/
+build/
+local.properties
+.kotlin/
+*.iml
+.idea/
+
+# Spike output (may contain personal content)
+ax-dumps/
