@@ -22,6 +22,46 @@
 └──────────────────────────────────────────────────────────────────┘
 ```
 
+## System flow (decided design)
+
+How one interaction travels through the system. Numbers are the decisions that govern each step ([decisions.md](decisions.md)).
+
+```mermaid
+flowchart LR
+  subgraph MAC["Mac host (Swift)"]
+    direction TB
+    WS["Window server list<br/>D20"] --> AX["AX capture<br/>per-app queues, short timeouts<br/>D21–D23"]
+    AX --> ID["Stable IDs + diff<br/>D24–D25"]
+    SCK["ScreenCaptureKit<br/>low-res pixels, video<br/>D26–D27"]
+    ID --> ENC["Node table + field patches<br/>~30 Hz tick, LOD, styles<br/>D7–D19"]
+    RT["Action router<br/>AX action first, CGEvent last<br/>D70–D78"]
+    HIM["Headset input mode<br/>Mac trackpad + keyboard<br/>D67"]
+  end
+
+  subgraph NET["Channels"]
+    direction TB
+    LANES["TLS over TCP, own framing<br/>6 priority lanes, 16 KB chunks<br/>latest-state-wins<br/>D28–D36"]
+  end
+
+  subgraph PHONE["Phone client (Kotlin + native)"]
+    direction TB
+    DEC["Decode + node table<br/>D91–D96"] --> SCENE["Scene + layout<br/>world layer / user layer<br/>D37–D46"]
+    SCENE --> UI["Compose panels<br/>shell UI D105–D117"]
+    UI --> RND["Metal / GLES renderer<br/>Cardboard SDK, thermals<br/>D47–D55"]
+    HEAD["Head tracker<br/>D57"] --> GAZE["Gaze + dwell, dock tools<br/>D56–D69"]
+    GAZE --> SCENE
+    GAZE --> ACT["Action + instant prediction<br/>D33–D34"]
+  end
+
+  ENC --> LANES --> DEC
+  SCK --> LANES
+  ACT --> LANES --> RT
+  HIM --> LANES
+  RT -->|after-action check| AX
+```
+
+Read it as two loops. **State flows right:** the host captures each app's accessibility tree, turns it into a flat node table and sends only changed fields; the phone rebuilds the window as native UI and draws it. **Actions flow back:** a dwell produces an action that the phone shows at once (prediction), the host performs it on the real element and checks the result, and the next patch confirms or rolls back the prediction.
+
 ## Platform split
 
 **Rule: share all logic in Kotlin; keep pixels, sensors and video native.**

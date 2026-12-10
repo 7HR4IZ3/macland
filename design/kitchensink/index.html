@@ -88,7 +88,7 @@ function skyTexture(i) {
     for (let k = 0; k <= 512; k++) x.lineTo(k / 512 * W, hz + f(k / 512) * .8); x.lineTo(W, hz); x.fill();
   }
   x.fillStyle = P.refl;
-  for (let k = 0; k < 9; k++) { x.globalAlpha = .4 - k * .04; const w = 70 - k * 5 + rnd() * 30; x.fillRect(mx - w / 2, hz + 30 + k * 34, w, 4); }
+  for (let k = 0; k < 9; k++) { x.globalAlpha = .2 - k * .02; const w = 50 - k * 4 + rnd() * 20; x.fillRect(mx - w / 2, hz + 30 + k * 34, w, 3); }   // faint moon glitter
   x.globalAlpha = .5; x.fillStyle = P.line; x.fillRect(0, hz - 1, W, 2);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return (skyCache[i] = t);
 }

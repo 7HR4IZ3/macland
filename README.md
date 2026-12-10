@@ -4,6 +4,8 @@ A visionOS-inspired spatial OS for phones in Cardboard-style VR viewers, with yo
 
 > **Status:** design complete (decisions D1–D117), project skeleton builds in CI; spikes next. Try the [3D UI kitchen sink](https://claude.ai/artifact/8TRdqWmLp6MB7rc5wtCC74) ([source](design/kitchensink/)). See the [roadmap](docs/roadmap.md) for v1 scope.
 
+![The MACLand shell (kitchen sink)](design/kitchensink/screenshots/1-home.jpg)
+
 ## The idea
 
 - **Client (iOS first, then Android):** a spatial shell you wear in a cheap phone viewer. Head-gaze reticle, dwell-to-select, pinch via the rear camera, passthrough, windows anchored in your room.

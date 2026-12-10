@@ -2,6 +2,12 @@
 
 One self-contained page (three.js from jsDelivr) with every MACLand shell component working together in 3D, as the visual and behavioural reference for the real client ([ui-design.md](../../docs/ui-design.md), D105–D117). Hosted copy: https://claude.ai/artifact/8TRdqWmLp6MB7rc5wtCC74
 
+![Home: windows on the cylinder, dock and notification](screenshots/1-home.jpg)
+
+| Launcher | Gaze keyboard | Control Center |
+| --- | --- | --- |
+| ![Launcher](screenshots/2-launcher.jpg) | ![Keyboard](screenshots/3-keyboard.jpg) | ![Control Center](screenshots/4-control-center.jpg) |
+
 ## Run it
 
 ```sh
