@@ -201,6 +201,14 @@ struct ElementSet {
     func contains(_ element: AXUIElement) -> Bool {
         buckets[CFHash(element)]?.contains(where: { CFEqual($0, element) }) ?? false
     }
+
+    /// Adds the element; returns false if it was already present.
+    @discardableResult
+    mutating func insert(_ element: AXUIElement) -> Bool {
+        if contains(element) { return false }
+        buckets[CFHash(element), default: []].append(element)
+        return true
+    }
 }
 
 // MARK: - Permissions, apps, timing

@@ -20,6 +20,7 @@ struct AXNode: Codable {
     var actions: [String]? = nil
     var childCount: Int = 0
     var omittedChildren: Int? = nil   // skipped by --visible-only, --max-depth or --max-elements
+    var repeatedChildren: Int? = nil  // children already seen in this tree (cycles / shared nodes), not walked again
     var needsPixels: Bool? = nil      // large leaf with no semantic content
     var style: TextStyle? = nil       // with --styles, text elements only
     var children: [AXNode]? = nil
@@ -47,6 +48,7 @@ struct WindowDump: Codable {
     var styledElements: Int?
     var uniqueStyles: Int?
     var styleMs: Double?
+    var repeatedElements: Int
     var tree: AXNode
 }
 
@@ -61,6 +63,7 @@ struct Totals: Codable {
     var styledElements: Int?
     var uniqueStyles: Int?
     var styleMs: Double?
+    var repeatedElements: Int
     var roleCounts: [String: Int]
 }
 
@@ -123,6 +126,11 @@ final class TreeWalker {
     var styledCount = 0
     var styleKeys = Set<String>()
     var styleNanos: UInt64 = 0
+    /// Elements already walked in this tree. Some apps report trees with cycles (a descendant
+    /// listing an ancestor as a child), which would otherwise recurse to --max-depth and
+    /// --max-elements on every branch.
+    var seen = ElementSet([])
+    var repeatedCount = 0
 
     static let attributes = [
         Attr.role, Attr.subrole, Attr.title, Attr.description, Attr.help, Attr.value,
@@ -144,6 +152,7 @@ final class TreeWalker {
     }
 
     func walk(_ element: AXUIElement, depth: Int) -> AXNode {
+        seen.insert(element)
         elementCount += 1
         maxDepthSeen = max(maxDepthSeen, depth)
 
@@ -202,10 +211,15 @@ final class TreeWalker {
         var omitted = allChildren.count - children.count
 
         var kids: [AXNode] = []
+        var repeated = 0
         if depth >= opts.maxDepth {
             omitted += children.count
         } else {
             for child in children {
+                if seen.contains(child) {
+                    repeated += 1
+                    continue
+                }
                 if elementCount >= opts.maxElements {
                     omitted += 1
                     continue
@@ -215,6 +229,10 @@ final class TreeWalker {
         }
         if !kids.isEmpty { node.children = kids }
         if omitted > 0 { node.omittedChildren = omitted }
+        if repeated > 0 {
+            node.repeatedChildren = repeated
+            repeatedCount += repeated
+        }
 
         if allChildren.isEmpty, area >= 64 * 64, Self.opaqueLeafRoles.contains(role) {
             node.needsPixels = true
@@ -296,6 +314,7 @@ func dumpTree(_ root: AXUIElement, client: AXClient, opts: DumpOptions) -> (Wind
         styledElements: opts.includeStyles ? walker.styledCount : nil,
         uniqueStyles: opts.includeStyles ? walker.styleKeys.count : nil,
         styleMs: opts.includeStyles ? round1(Double(walker.styleNanos) / 1_000_000) : nil,
+        repeatedElements: walker.repeatedCount,
         tree: tree
     )
     return (dump, walker)
@@ -346,6 +365,7 @@ func dumpApp(_ app: NSRunningApplication, opts: DumpOptions, enableFlags: [Strin
     var styled = 0
     var styleKeys = Set<String>()
     var styleNanos: UInt64 = 0
+    var repeated = 0
 
     func absorb(_ walker: TreeWalker) {
         elements += walker.elementCount
@@ -353,6 +373,7 @@ func dumpApp(_ app: NSRunningApplication, opts: DumpOptions, enableFlags: [Strin
         styled += walker.styledCount
         styleKeys.formUnion(walker.styleKeys)
         styleNanos &+= walker.styleNanos
+        repeated += walker.repeatedCount
         for (role, count) in walker.roleCounts { roleCounts[role, default: 0] += count }
     }
 
@@ -380,6 +401,7 @@ func dumpApp(_ app: NSRunningApplication, opts: DumpOptions, enableFlags: [Strin
         styledElements: opts.includeStyles ? styled : nil,
         uniqueStyles: opts.includeStyles ? styleKeys.count : nil,
         styleMs: opts.includeStyles ? round1(Double(styleNanos) / 1_000_000) : nil,
+        repeatedElements: repeated,
         roleCounts: roleCounts
     )
 
@@ -407,6 +429,6 @@ func summaryLine(_ dump: AppDump) -> String {
     let maxDepth = dump.windows.map(\.maxDepth).max() ?? 0
     return "\(dump.app): \(dump.windows.count) window(s), \(t.elements) elements, depth \(maxDepth), "
         + "read \(t.readMs) ms (\(t.axCalls) AX calls, \(t.axErrors) errors, \(t.axTimeouts) timeouts), "
-        + "\(t.needsPixelsRegions) region(s) needing pixels"
+        + "\(t.needsPixelsRegions) region(s) needing pixels, \(t.repeatedElements) repeated element(s) skipped"
         + (t.styledElements.map { ", \($0) styled text elements (\(t.uniqueStyles ?? 0) unique styles, \(t.styleMs ?? 0) ms)" } ?? "")
 }

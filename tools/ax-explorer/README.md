@@ -60,6 +60,8 @@ axe watch --app Notes --seconds 30         # log AX notifications while you use 
 }
 ```
 
+Elements already seen in the same tree are not walked twice: the parent gets `repeatedChildren` and the window/totals get `repeatedElements`. Some apps list a child twice, and AX trees can loop.
+
 Secure text fields are always recorded as `<redacted>`. Dumps can still contain personal content (file names, email subjects, message text), so check before sharing or committing them. `ax-dumps/` is git-ignored.
 
 ## Notes
