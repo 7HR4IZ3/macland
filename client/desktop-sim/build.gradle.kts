@@ -15,3 +15,8 @@ compose.desktop {
         mainClass = "dev.macland.sim.MainKt"
     }
 }
+
+tasks.register("printRuntimeClasspath") {
+    val cp = sourceSets["main"].runtimeClasspath
+    doLast { println(cp.asPath) }
+}

@@ -11,3 +11,11 @@ dependencies {
 application {
     mainClass = "dev.macland.mockhost.MainKt"
 }
+
+dependencies {
+    testImplementation(kotlin("test"))
+}
+
+tasks.named<JavaExec>("run") {
+    workingDir = rootProject.projectDir.parentFile   // so the default fixtures/ax resolves from the repo root
+}

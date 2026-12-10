@@ -1,12 +1,188 @@
 package dev.macland.sim
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
-import dev.macland.ui.PanelPlaceholder
+import androidx.compose.ui.window.rememberWindowState
+import dev.macland.core.input.DwellEvent
+import dev.macland.core.input.DwellMachine
+import dev.macland.core.session.ViewNode
+import dev.macland.proto.v1.ActionType
+import dev.macland.proto.v1.Kind
+import dev.macland.ui.panel.Glass
+import dev.macland.ui.panel.Reticle
+import dev.macland.ui.panel.WindowPanel
+import java.io.File
+import kotlin.math.min
+import kotlin.math.sin
 
-/** Skeleton: opens a window. Phase 1 adds the scene view and mouse-as-head input. */
-fun main() = application {
-    Window(onCloseRequest = ::exitApplication, title = "MACLand Simulator") {
-        PanelPlaceholder("MACLand Simulator")
+/**
+ * MACLand desktop simulator (D82): connects to a host (the mock host by default), shows each streamed
+ * window as a glass panel, and uses the mouse as the head: hovering is gaze, resting fills the dwell ring
+ * and acts (shared DwellMachine), clicking acts at once like a clicker (D63), typing goes to the focused field.
+ *
+ * Usage: desktop-sim [--host 127.0.0.1] [--port 7420] [--screenshot out.png [--dwell-at x,y]]
+ * `--dwell-at` rests the simulated gaze at a point for 1.2 s before the screenshot (end-to-end dwell check).
+ */
+fun main(args: Array<String>) {
+    var host = "127.0.0.1"; var port = 7420; var shot: String? = null; var dwellAt: Offset? = null
+    var i = 0
+    while (i < args.size) { when (args[i]) { "--host" -> host = args[++i]; "--port" -> port = args[++i].toInt(); "--screenshot" -> shot = args[++i]; "--dwell-at" -> dwellAt = args[++i].split(",").let { Offset(it[0].toFloat(), it[1].toFloat()) } }; i++ }
+    var latest by mutableStateOf(SimState())
+    val conn = Connection(host, port) { latest = it }
+    conn.start()
+    if (shot != null) { screenshot(conn, { latest }, File(shot), dwellAt); return }
+    application {
+        Window(onCloseRequest = { conn.stop(); exitApplication() }, title = "MACLand Simulator", state = rememberWindowState(width = 1440.dp, height = 860.dp),
+            onKeyEvent = { e -> handleKey(e.type, e.key, e.utf16CodePoint, latest, conn) }) {
+            SimApp(latest, conn)
+        }
     }
+}
+
+/** Gaze and focus shared between the UI and key handling. */
+private object Ui { var focused: Pair<Int, Int>? = null }
+
+private fun handleKey(type: KeyEventType, key: Key, cp: Int, s: SimState, conn: Connection): Boolean {
+    val (wid, nid) = Ui.focused ?: return false
+    if (type != KeyEventType.KeyDown) return false
+    when (key) {
+        Key.Escape -> { Ui.focused = null; return true }
+        Key.Enter -> { conn.act(wid, nid, ActionType.ACTION_TYPE_CONFIRM); Ui.focused = null; return true }
+        Key.Backspace -> {
+            val idx = s.windowIds.indexOf(wid); val node = s.windows.getOrNull(idx)?.second?.let { find(it, nid) } ?: return true
+            node.text?.takeIf { it.isNotEmpty() }?.let { conn.act(wid, nid, ActionType.ACTION_TYPE_SET_VALUE, text = it.dropLast(1)) }
+            return true
+        }
+        else -> if (cp >= 32) { conn.act(wid, nid, ActionType.ACTION_TYPE_TYPE_TEXT, text = String(Character.toChars(cp))); return true }
+    }
+    return false
+}
+
+private fun find(n: ViewNode, id: Int): ViewNode? = if (n.id == id) n else n.children.firstNotNullOfOrNull { find(it, id) }
+
+/** What dwelling or clicking on a node does (D58–D61). */
+private fun actOn(conn: Connection, windowId: Int, n: ViewNode, localX: Float) {
+    when (n.kind) {
+        Kind.KIND_TEXT_FIELD, Kind.KIND_TEXT_AREA, Kind.KIND_COMBO_BOX, Kind.KIND_SECURE_FIELD -> { Ui.focused = windowId to n.id; conn.act(windowId, n.id, ActionType.ACTION_TYPE_FOCUS) }
+        Kind.KIND_ROW, Kind.KIND_TAB -> conn.act(windowId, n.id, ActionType.ACTION_TYPE_SELECT)
+        Kind.KIND_SLIDER, Kind.KIND_STEPPER -> conn.act(windowId, n.id, if (localX < n.w / 2f) ActionType.ACTION_TYPE_DECREMENT else ActionType.ACTION_TYPE_INCREMENT)
+        Kind.KIND_POPUP -> conn.act(windowId, n.id, ActionType.ACTION_TYPE_SHOW_MENU)
+        else -> conn.act(windowId, n.id, ActionType.ACTION_TYPE_PRESS)
+    }
+}
+
+private class Gaze(val windowId: Int, val node: ViewNode, val localX: Float)
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun SimApp(s: SimState, conn: Connection?) {
+    val dwell = remember { DwellMachine<Pair<Int, Int>>() }
+    var gaze by remember { mutableStateOf<Gaze?>(null) }
+    var pointer by remember { mutableStateOf<Pair<Int, Offset>?>(null) }
+    var progress by remember { mutableFloatStateOf(0f) }
+    var now by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) {
+        var last = 0L
+        while (true) withFrameMillis { t ->
+            val dt = if (last == 0L) 16 else t - last; last = t; now = System.currentTimeMillis()
+            val g = gaze
+            val ev = dwell.update(g?.let { it.windowId to it.node.id }, dt)
+            progress = dwell.progress
+            if (ev is DwellEvent.Fire<*> && g != null && conn != null) actOn(conn, g.windowId, g.node, g.localX)
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF060B1C), Color(0xFF16244D), Color(0xFF0A1230))))) {
+        Column(Modifier.padding(28.dp)) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Box(Modifier.padding(end = 10.dp).clip(CircleShape).background(if (s.connected) Color(0xFF5EE08A) else Color(0xFFF4C77A)).padding(5.dp))
+                BasicText(listOfNotNull(s.hostName, s.status).joinToString(" · "), style = TextStyle(color = Color.White, fontSize = 15.sp))
+            }
+            BasicText("Hover = gaze · rest to select · click = clicker · type into the focused field", style = TextStyle(color = Glass.Dim, fontSize = 12.sp), modifier = Modifier.padding(top = 4.dp, bottom = 22.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                s.windows.forEachIndexed { idx, (title, root) ->
+                    val wid = s.windowIds[idx]
+                    val scale = min(1f, 640f / root.w.coerceAtLeast(1))
+                    val shake = s.rollbackAt[wid]?.let { now - it }?.takeIf { it in 0..400 }?.let { sin(it / 25.0).toFloat() * 6f * (1 - it / 400f) } ?: 0f
+                    WindowPanel(title, root, scale, gazeId = gaze?.takeIf { it.windowId == wid }?.node?.id, focusedId = Ui.focused?.takeIf { it.first == wid }?.second,
+                        lit = gaze?.windowId == wid,
+                        modifier = Modifier.offset(x = shake.dp)
+                            .onPointerEvent(PointerEventType.Move) { e ->
+                                val p = e.changes.first().position; val pt = Offset(p.x / density, p.y / density - 28f)   // below the title row
+                                pointer = wid to pt
+                                val hit = root.children.firstNotNullOfOrNull { c -> c.hitTest(pt.x / scale, pt.y / scale) }
+                                gaze = hit?.let { Gaze(wid, it, pt.x / scale - absX(root, it.id)) }
+                            }
+                            .onPointerEvent(PointerEventType.Exit) { gaze = null; pointer = null }
+                            .onPointerEvent(PointerEventType.Press) { gaze?.let { g -> conn?.let { actOn(it, g.windowId, g.node, g.localX) }; dwell.reset(markFired = true) } },
+                        overlay = {
+                            pointer?.takeIf { it.first == wid }?.let { (_, pt) -> Reticle(progress, Modifier.offset((pt.x - 14).dp, (pt.y - 14).dp)) }
+                        })
+                }
+            }
+        }
+    }
+}
+
+private fun absX(root: ViewNode, id: Int): Float {
+    fun go(n: ViewNode, ox: Float): Float? { val x = ox + n.x; if (n.id == id) return x; return n.children.firstNotNullOfOrNull { go(it, x) } }
+    return root.children.firstNotNullOfOrNull { go(it, 0f) } ?: 0f
+}
+
+/** Renders one frame offscreen once windows have arrived (CI and docs; no display needed). */
+@OptIn(ExperimentalComposeUiApi::class)
+private fun screenshot(conn: Connection, state: () -> SimState, out: File, dwellAt: Offset?) {
+    val end = System.currentTimeMillis() + 10_000
+    while (System.currentTimeMillis() < end && state().windows.size < 2) Thread.sleep(100)
+    Thread.sleep(300)
+    val scene = ImageComposeScene(1440, 860, Density(1f)) { SimApp(state(), conn) }
+    var t = 0L
+    scene.render(t)
+    if (dwellAt != null) {
+        scene.sendPointerEvent(PointerEventType.Move, dwellAt)
+        repeat(75) { t += 16_000_000; scene.render(t) }      // 1.2 s of gaze: the ring fills and fires
+        Thread.sleep(400)                                     // host acks and patches
+        repeat(3) { t += 16_000_000; scene.render(t) }
+    }
+    val img = scene.render(t + 16_000_000)
+    out.writeBytes(img.encodeToData()!!.bytes)
+    scene.close(); conn.stop()
+    println("wrote ${out.path} (${state().windows.size} windows, ${state().status})")
 }

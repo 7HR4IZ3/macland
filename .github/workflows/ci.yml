@@ -31,7 +31,7 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew :shared-core:jvmTest :shared-ui:compileKotlinJvm :desktop-sim:compileKotlin :mock-host:compileKotlin
+      - run: ./gradlew :shared-core:jvmTest :shared-ui:compileKotlinJvm :desktop-sim:compileKotlin :mock-host:test
 
   host:
     name: host (Swift build + unit tests, ax-explorer)

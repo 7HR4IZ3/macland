@@ -32,6 +32,7 @@ Shared Kotlin owns all logic (protocol, scene graph, window manager, dwell/input
 
 ## Current status
 
+- **Phase 1 foundations: done (exit reached).** `client/shared-core`: framing, chunking, lane scheduler, snapshot deflate (JVM), window model, client session (handshake, subscriptions, heartbeat, prediction + rollback), view trees, dwell state machine; 25 JVM tests. `client/mock-host`: replays `fixtures/ax/*.json` (ax-explorer format) over real framing, applies actions, 30 Hz patches, Clock window; end-to-end socket test. `client/desktop-sim`: glass panels via `shared-ui` (`dev.macland.ui.panel`), mouse-as-head dwell, `--screenshot`/`--dwell-at` for headless checks. `host/Sources/MLProtocol/Framing.swift`: the same framing in Swift; `fixtures/frames/v1.txt` keeps both byte-identical. Run notes in `client/README.md`.
 - `docs/`: design docs, done. `design/kitchensink/`: three.js kitchen sink of every shell component (reference for Phase 4); `design/README.md` links the mockups.
 - `proto/`: v1 wire protocol schemas. `tools/proto-check/check.py` compiles them and checks `fixtures/golden/v1.0/`.
 - **Skeleton (D97–D104):**
@@ -71,7 +72,7 @@ Smaller design areas, decided just before the phase that needs them:
 2. Make sure the terminal app has Accessibility permission, then run `ax-explorer bench` (and `--visible-only`, `--electron` / `--enhanced-ui` variants) and `ax-explorer watch` on a few apps.
 3. Use `ax-dumps/summary.md` to fill in the **App coverage** table and **Performance targets** in `docs/semantic-streaming.md` with measured numbers. Do **not** commit raw dumps: they can contain personal content (`ax-dumps/` is git-ignored).
 4. Then spikes S2 (Compose → Metal texture on iPhone 11), S3 (Cardboard SDK + text sharpness on iPhone 11), S4 (transport latency), S5 (window resize reflow). See `docs/roadmap.md`.
-5. Then Phase 1: foundations (proto, framing, mock host, desktop simulator).
+5. Phase 1 is done; next is Phase 2 (Mac host core), which needs S1's numbers and a Mac to run against. Without a Mac: more shared-core work (scene/window manager from the kitchen sink, D109–D110) and iOS snapshot inflate via the Compression framework.
 
 ## CI
 

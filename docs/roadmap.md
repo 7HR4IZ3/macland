@@ -38,7 +38,7 @@ Small and throwaway; each answers one question. Results update the docs and deci
 - **Desktop simulator** skeleton: shared scene + input state machine in a JVM window (D82)
 - ~~`LICENSE` (Apache-2.0, D83)~~ done, with the code skeleton (D97–D104) and golden fixtures v1.0
 
-**Exit:** the desktop simulator shows panels from a recorded dump.
+**Exit:** the desktop simulator shows panels from a recorded dump. **Reached 2026-12-10** with the synthetic `fixtures/ax/sample-notes.json` (in ax-explorer's format); real scrubbed S1 dumps drop into the same folder. Done: Kotlin and Swift framing with shared vectors, Kotlin model/session/dwell with tests, mock host with an end-to-end socket test, desktop simulator with scripted-dwell screenshots. Still open: TLS on the mock host (with the real host, Phase 2).
 
 ## Phase 2: Mac host core
 

@@ -1,4 +1,241 @@
 package dev.macland.core.session
 
-// Connection, pairing, resume, clock sync, predictions and rollback.
-// See docs/channels.md (D28–D35) and docs/cross-cutting.md (D79). Phase 1–3.
+import dev.macland.core.model.NodeState
+import dev.macland.core.model.PatchResult
+import dev.macland.core.model.StyleTables
+import dev.macland.core.model.Value
+import dev.macland.core.model.WindowModel
+import dev.macland.core.protocol.LaneScheduler
+import dev.macland.core.protocol.Message
+import dev.macland.core.protocol.MessageReader
+import dev.macland.core.protocol.ProtocolInfo
+import dev.macland.core.protocol.sendAction
+import dev.macland.core.protocol.sendControl
+import dev.macland.proto.v1.AckStatus
+import dev.macland.proto.v1.Action
+import dev.macland.proto.v1.ActionType
+import dev.macland.proto.v1.Capability
+import dev.macland.proto.v1.ControlLane
+import dev.macland.proto.v1.Detail
+import dev.macland.proto.v1.Hello
+import dev.macland.proto.v1.HostState
+import dev.macland.proto.v1.Kind
+import dev.macland.proto.v1.NodeFlag
+import dev.macland.proto.v1.Ping
+import dev.macland.proto.v1.ProtocolVersion
+import dev.macland.proto.v1.Resync
+import dev.macland.proto.v1.Subscribe
+import dev.macland.proto.v1.UpdateNeeded
+import dev.macland.proto.v1.Welcome
+import dev.macland.proto.v1.WindowInfo
+import dev.macland.proto.v1.WindowRev
+
+// The phone side of one connection (D28–D34): handshake, window list and subscriptions, snapshots and
+// patches, heartbeat, and actions with instant prediction and rollback. Transport-agnostic and
+// single-threaded: the caller feeds received bytes in and writes `outgoing` frames out.
+
+class ClientConfig(
+    val appVersion: String = "0.1.0",
+    val deviceId: String = "sim",
+    val pixelsPerDegree: Float = 10f,
+    val locale: String = "en",
+    /** Subscribe every visible window at full detail as soon as it's listed (the window manager will refine this). */
+    val autoSubscribe: Boolean = true,
+)
+
+interface SessionListener {
+    fun onWindows() {}
+    fun onWindowChanged(windowId: Int) {}
+    fun onAck(seq: Int, status: AckStatus) {}
+    /** A prediction was undone: the UI gives the reticle a small shake (D34, D123). */
+    fun onRollback(seq: Int, windowId: Int, nodeId: Int) {}
+    fun onHostState(state: HostState) {}
+    fun onStateChanged(state: SessionState) {}
+}
+
+enum class SessionState { IDLE, HANDSHAKING, CONNECTED, STALLED, CLOSED }
+
+/** A local guess at an action's effect, shown until the host confirms or rejects it (D32). */
+class Prediction(val seq: Int, val windowId: Int, val nodeId: Int, val on: Boolean? = null, val text: String? = null) {
+    var deadlineMs = Long.MAX_VALUE
+}
+
+class ClientSession(
+    private val config: ClientConfig = ClientConfig(),
+    val outgoing: LaneScheduler = LaneScheduler(),
+) {
+    var listener: SessionListener? = null
+    var state = SessionState.IDLE
+        private set(v) { if (field != v) { field = v; listener?.onStateChanged(v) } }
+    var welcome: Welcome? = null
+        private set
+    var closeReason: String? = null
+        private set
+    var rttMs = 0L
+        private set
+
+    val windows = LinkedHashMap<Int, WindowInfo>()
+    val models = HashMap<Int, WindowModel>()
+    val tables = StyleTables()
+    private val predictions = LinkedHashMap<Int, Prediction>()
+    private val reader = MessageReader()
+    private var nextSeq = 1
+    private var lastPingMs = 0L
+    private var lastPongMs = 0L
+
+    fun start(nowMs: Long) {
+        state = SessionState.HANDSHAKING
+        lastPongMs = nowMs
+        outgoing.sendControl(ControlLane(hello = Hello(
+            protocol = ProtocolVersion(ProtocolInfo.MAJOR, ProtocolInfo.MINOR),
+            app_version = config.appVersion,
+            device_id = config.deviceId,
+            capabilities = listOf(Capability.CAPABILITY_STYLES, Capability.CAPABILITY_TEXT_EDITS),
+            max_texture_size = 4096,
+            pixels_per_degree = config.pixelsPerDegree,
+            locale = config.locale,
+        )))
+    }
+
+    /** Feed bytes from the socket. A [dev.macland.core.protocol.ProtocolException] means: close the connection. */
+    fun receive(bytes: ByteArray, nowMs: Long, offset: Int = 0, length: Int = bytes.size - offset) {
+        for (m in reader.feed(bytes, offset, length)) handle(m, nowMs)
+    }
+
+    /** Call every frame (or at least every ~100 ms): heartbeat and prediction timeouts. */
+    fun tick(nowMs: Long) {
+        if (state == SessionState.CONNECTED || state == SessionState.STALLED) {
+            if (nowMs - lastPingMs >= 1000) {
+                lastPingMs = nowMs
+                outgoing.sendControl(ControlLane(ping = Ping(t0_client_us = nowMs * 1000, revs = models.values.filter { it.rev >= 0 }.map { WindowRev(it.windowId, it.rev) })))
+            }
+            state = if (nowMs - lastPongMs > 3000) SessionState.STALLED else SessionState.CONNECTED   // D34
+        }
+        val expired = predictions.values.filter { nowMs > it.deadlineMs }
+        expired.forEach { rollback(it) }
+    }
+
+    fun close(reason: String) { closeReason = reason; state = SessionState.CLOSED }
+
+    // ---------- Actions ----------
+
+    /**
+     * Sends an action and predicts its effect immediately (D32). Returns the sequence number,
+     * or null if the target isn't known (nothing is sent: the host would answer target_gone anyway).
+     */
+    fun act(windowId: Int, nodeId: Int, type: ActionType, text: String? = null, number: Double? = null, on: Boolean? = null, nowMs: Long): Int? {
+        val model = models[windowId] ?: return null
+        val node = model[nodeId] ?: return null
+        val seq = nextSeq++
+        outgoing.sendAction(Action(seq = seq, window_id = windowId, node = nodeId, rev = model.rev, type = type, text = text, number = number, on = on))
+        predict(seq, windowId, node, type, text, on)?.let { p ->
+            p.deadlineMs = nowMs + PREDICTION_TIMEOUT_MS + rttMs
+            predictions[seq] = p
+            listener?.onWindowChanged(windowId)
+        }
+        return seq
+    }
+
+    private fun predict(seq: Int, windowId: Int, node: NodeState, type: ActionType, text: String?, on: Boolean?): Prediction? = when {
+        type == ActionType.ACTION_TYPE_PRESS && node.kind == Kind.KIND_TOGGLE ->
+            Prediction(seq, windowId, node.id, on = !(displayedOn(windowId, node) ?: false))
+        type == ActionType.ACTION_TYPE_SET_VALUE && on != null -> Prediction(seq, windowId, node.id, on = on)
+        type == ActionType.ACTION_TYPE_SET_VALUE && text != null -> Prediction(seq, windowId, node.id, text = text)
+        type == ActionType.ACTION_TYPE_TYPE_TEXT && text != null -> Prediction(seq, windowId, node.id, text = (displayedText(windowId, node) ?: "") + text)
+        else -> null
+    }
+
+    /** The node's on/off state as the user should see it: the latest prediction, else the model. */
+    fun displayedOn(windowId: Int, node: NodeState): Boolean? =
+        predictions.values.lastOrNull { it.windowId == windowId && it.nodeId == node.id && it.on != null }?.on
+            ?: (node.value as? Value.On)?.on ?: if (node.kind == Kind.KIND_TOGGLE || node.kind == Kind.KIND_RADIO) node.has(NodeFlag.NODE_FLAG_CHECKED) else null
+
+    fun displayedText(windowId: Int, node: NodeState): String? =
+        predictions.values.lastOrNull { it.windowId == windowId && it.nodeId == node.id && it.text != null }?.text
+            ?: (node.value as? Value.Text)?.text
+
+    val pendingPredictions: Int get() = predictions.size
+
+    private fun rollback(p: Prediction) {
+        predictions.remove(p.seq)
+        listener?.onRollback(p.seq, p.windowId, p.nodeId)
+        listener?.onWindowChanged(p.windowId)
+    }
+
+    // ---------- Incoming ----------
+
+    private fun handle(m: Message, nowMs: Long) {
+        when (m) {
+            is Message.OfControl -> control(m.control, nowMs)
+            is Message.OfSnapshot -> {
+                val s = m.snapshot
+                if (!windows.containsKey(s.window_id)) return
+                tables.add(s.fonts, s.styles)
+                val model = models.getOrPut(s.window_id) { WindowModel(s.window_id) }
+                try { model.applySnapshot(s) } catch (e: IllegalArgumentException) {
+                    throw dev.macland.core.protocol.ProtocolException("bad snapshot for window ${s.window_id}", e)
+                }
+                listener?.onWindowChanged(s.window_id)
+            }
+            is Message.OfPatch -> {
+                val p = m.patch
+                val model = models[p.window_id] ?: return
+                tables.add(p.fonts, p.styles)
+                when (model.applyPatch(p)) {
+                    PatchResult.APPLIED -> {
+                        p.acked_seqs.forEach { predictions.remove(it) }   // the real result replaces the guess
+                        listener?.onWindowChanged(p.window_id)
+                    }
+                    PatchResult.STALE -> {}
+                    PatchResult.NEEDS_RESYNC -> outgoing.sendControl(ControlLane(resync = Resync(p.window_id)))
+                }
+            }
+            is Message.OfFast -> m.fast.ack?.let { ack ->
+                listener?.onAck(ack.seq, ack.status)
+                val p = predictions[ack.seq] ?: return@let
+                if (ack.status == AckStatus.ACK_STATUS_OK) p.deadlineMs = nowMs + PREDICTION_TIMEOUT_MS + rttMs
+                else rollback(p)
+            }
+            is Message.OfAction, is Message.OfBlob -> {}   // actions only flow phone → Mac; blobs: Phase 3
+        }
+    }
+
+    private fun control(c: ControlLane, nowMs: Long) {
+        c.welcome?.let { w ->
+            welcome = w
+            if (w.update_needed != UpdateNeeded.UPDATE_NEEDED_NONE) { close("update needed: ${w.update_needed}"); return }
+            lastPongMs = nowMs
+            state = SessionState.CONNECTED
+        }
+        c.window_list?.let { list ->
+            val ids = list.windows.map { it.window_id }.toSet()
+            windows.keys.retainAll(ids); models.keys.retainAll(ids)
+            list.windows.forEach { addWindow(it) }
+            listener?.onWindows()
+        }
+        c.window_delta?.let { d ->
+            d.removed.forEach { windows.remove(it); models.remove(it) }
+            d.added_or_changed.forEach { addWindow(it) }
+            listener?.onWindows()
+        }
+        c.pong?.let { p ->
+            lastPongMs = nowMs
+            rttMs = (nowMs - p.t0_client_us / 1000).coerceAtLeast(0)
+            if (state == SessionState.STALLED) state = SessionState.CONNECTED
+        }
+        c.host_state?.let { listener?.onHostState(it) }
+        c.goodbye?.let { close("host said goodbye: ${it.reason}") }
+    }
+
+    private fun addWindow(w: WindowInfo) {
+        val isNew = !windows.containsKey(w.window_id)
+        windows[w.window_id] = w
+        if (isNew && config.autoSubscribe && !w.minimized && !w.excluded) subscribe(w.window_id, Detail.DETAIL_FULL)
+    }
+
+    fun subscribe(windowId: Int, detail: Detail) {
+        outgoing.sendControl(ControlLane(subscribe = Subscribe(window_id = windowId, detail = detail, pixels_per_point = 2f)))
+    }
+
+    companion object { const val PREDICTION_TIMEOUT_MS = 500L }
+}

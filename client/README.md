@@ -6,16 +6,27 @@ Kotlin Multiplatform clients. Design: [docs/code-structure.md](../docs/code-stru
 | --- | --- |
 | `shared-core` | Pure Kotlin: protocol (Wire-generated from `../proto`), session, model, scene, input, platform interfaces |
 | `shared-ui` | Compose Multiplatform UI; exports the iOS framework `MACLandShared` |
-| `desktop-sim` | Desktop simulator (JVM) |
-| `mock-host` | Fake host replaying fixtures (JVM) |
+| `desktop-sim` | Desktop simulator (JVM): streamed windows as glass panels, mouse as head (hover = gaze, rest = dwell, click = clicker) |
+| `mock-host` | Fake host (JVM): replays ax-explorer dumps from `../fixtures/ax`, applies actions like the app would, ~30 Hz patches, plus a ticking Clock window |
 | `ios/` | Xcode app (created on a Mac; see its README) |
 | `android/` | v1.1 |
 
 ```sh
-./gradlew :shared-core:jvmTest        # protocol smoke test, runs anywhere
-./gradlew :desktop-sim:run            # simulator window
-./gradlew :mock-host:run
+./gradlew :shared-core:jvmTest :mock-host:test   # framing, model, dwell, session, and an end-to-end socket test
+./gradlew :mock-host:run                          # serves fixtures/ax on port 7420
+./gradlew :desktop-sim:run                        # simulator window; connects to 127.0.0.1:7420
+./gradlew :desktop-sim:run --args="--screenshot sim.png --dwell-at 300,299"   # headless frame + scripted dwell
 ./gradlew :shared-ui:linkDebugFrameworkIosSimulatorArm64   # macOS only
 ```
+
+What's in `shared-core` so far (Phase 1):
+
+| Package | Status |
+| --- | --- |
+| `protocol` | Framing, chunking, reassembly, lane scheduler, lane envelopes, snapshot deflate (JVM; iOS in Phase 3) |
+| `model` | Window node tables: snapshots, patches (insert, remove, update, move, text edits), resync on gaps |
+| `session` | Handshake, window list and subscriptions, heartbeat and stall detection, actions with prediction and rollback, immutable view trees |
+| `input` | Dwell state machine (timing, grace, no repeat) |
+| `scene` | Phase 4 |
 
 iOS targets only build on macOS; on Linux they're skipped.

@@ -45,9 +45,16 @@ Ktor's TLS configuration is built on JVM trust-manager classes and its docs list
 varint   length        // of everything after this field
 uint8    lane
 varint   message_id    // only for chunked lanes (4, 5)
-varint   chunk_index   // high bit = last chunk
+varint   chunk         // only for chunked lanes: chunk_index << 1 | last
 bytes    payload       // protobuf (a whole message, or one chunk of one)
 ```
+
+- The `last` flag is the **low** bit, so a small chunk index stays one byte.
+- Lane 4 payloads (snapshots) are `varint raw_length` + raw DEFLATE (RFC 1951) of the encoded `SnapshotLane`; the exact length lets both sides decode into a buffer of the right size.
+- Limits: frames ≤ 4 MB, reassembled messages ≤ 32 MB; anything else closes the connection.
+- Test vectors shared by the Kotlin and Swift implementations: [`fixtures/frames/v1.txt`](../fixtures/frames/v1.txt).
+
+Implemented in `client/shared-core` (`dev.macland.core.protocol`) and `host/Sources/MLProtocol/Framing.swift`.
 
 ## 3. Per-window consistency (D30)
 

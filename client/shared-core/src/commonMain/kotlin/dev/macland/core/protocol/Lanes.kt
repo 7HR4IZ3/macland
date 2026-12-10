@@ -22,4 +22,8 @@ object ProtocolInfo {
     const val MAJOR = 1
     const val MINOR = 0
     const val MAX_CHUNK_BYTES = 16 * 1024
+    /** Largest frame either side accepts (unchunked lanes carry whole messages). */
+    const val MAX_FRAME_BYTES = 4 * 1024 * 1024
+    /** Largest reassembled message (snapshots, blobs). */
+    const val MAX_MESSAGE_BYTES = 32 * 1024 * 1024
 }
