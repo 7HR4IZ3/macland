@@ -71,12 +71,14 @@ world
 
 ## Window manager (D42)
 
-- **New windows** open beside the focused panel, in the nearest free space on the cylinder.
-- **Move** by grabbing the panel bar (along the cylinder), **push/pull** to change distance, **resize** from the corners.
+- **New windows** open beside the focused panel, in the nearest free space on the cylinder. **Windows never overlap by default** (D109): opening, restoring or summoning a window uses the nearest free slot (angular extent + 3° gap).
+- **Move** by grabbing the panel's move bar (along the cylinder); the grab point stays under the reticle (D110), the held window draws in front, and a window dropped on another slides to the nearest free slot. **Push/pull** to change distance, **resize** from the corner button.
+- **Window controls** below each window: close, minimize, move bar, resize (D108, [ui-design.md](ui-design.md)).
 - **Two kinds of focus:**
   - **Gaze focus** (which panel you're looking at) drives the detail level (D9) and the target of voice commands.
   - **Mac focus** changes only when you interact, so looking around doesn't keep raising windows on the Mac.
-- **Minimize** → dock. **Close** → the real close action on the Mac.
+- **Minimize** → dock (running apps show an open/minimized dot, D112). **Close** → the real close action on the Mac.
+- **Overlays clear the way:** the launcher fades windows to ~10%, Control Center dims them to ~30%, and the gaze keyboard raises them ~10° (D111, D113, D114).
 - **Layouts remembered** per room and per app.
 
 ## Spatial rules (D43)

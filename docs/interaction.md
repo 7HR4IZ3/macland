@@ -30,6 +30,7 @@ Both platforms behave identically, and the whole thing can be tested without a h
 ## Gaze and reticle (D58)
 
 - Gaze ray from between the eyes along the head's forward direction.
+- **Readable everywhere (D107):** the ring and dot have a dark halo; hovered controls brighten but never turn solid white, so the dwell ring always shows.
 - **One Euro filter** on the ray: low jitter when still, responsive when moving fast.
 - **The reticle sits on the surface it hits**, not at a fixed depth (otherwise it doubles in stereo).
 
@@ -59,8 +60,9 @@ Safeguards against accidental activation:
 | List row / file | **First dwell selects; a second dwell on the same selected row opens it** (double-click) |
 | Text field | Focus it (Mac focus too, D42) and open the keyboard |
 | Scrollable area | Top/bottom **edge zones** scroll while gazed, faster further in |
-| Panel grab bar | **Pick up the panel**: it follows your gaze; hold still ~0.8 s to drop |
-| Panel corner | Resize, same way |
+| Panel move bar | **Pick up the panel**: it follows your gaze, keeping the point you grabbed under the reticle (D110); hold still ~0.8 s to drop; dropped on another window, it slides to a free slot |
+| Panel resize button (bottom-right) | Resize, same way |
+| Close / minimize buttons (bottom-left) | Close the Mac window / minimize to the dock (D108) |
 | Slider / stepper handle | **Adjust mode:** handle follows gaze along its track; holding still sets the value (set via AX, no simulated drag) |
 
 ## Dock tools (D62)
@@ -150,7 +152,7 @@ The event tap needs Accessibility permission (already required) and Input Monito
 
 1. **Mac keyboard:** native, via Mac focus (works with or without headset input mode).
 2. **Dictation:** on-device speech recognition; text inserted as an action.
-3. **Gaze keyboard** (user layer, D40): QWERTY, big keys, ~450 ms dwell per key, **three word predictions**. Opens when a text field is focused and no physical typing happened recently.
+3. **Gaze keyboard** (user layer, D40): QWERTY, big keys, ~450 ms dwell per key, **three word predictions**. Opens when a text field is focused and no physical typing happened recently. Windows rise ~10° while it's open so it covers nothing (D114, [ui-design.md](ui-design.md)).
 4. Dasher-style gaze typing: later.
 
 ## Later

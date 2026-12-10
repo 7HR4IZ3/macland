@@ -62,7 +62,7 @@ Small and throwaway; each answers one question. Results update the docs and deci
 
 - Metal renderer + Cardboard SDK, thermal step-down (D47–D52)
 - Gaze, snapping, dwell, dock tools, built-in actions (D58–D62)
-- World and user layers, window manager, focus lens (D39–D42)
+- World and user layers, window manager, focus lens (D39–D42); shell UI per [ui-design.md](ui-design.md) (D105–D116), matching the [3D preview](../design/preview/index.html)
 - Gaze keyboard + dictation (D66); clickers, volume keys, recenter chord (D63, D69)
 - **Headset input mode** on the host (D67)
 

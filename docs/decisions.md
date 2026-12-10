@@ -172,6 +172,23 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 | D103 | **Namespace `dev.macland`** for packages and bundle IDs; Swift protocol types prefixed `ML`. |
 | D104 | **CI jobs:** proto, shared (Linux); host, ios (macOS). AX integration tests local. |
 
+### UI design ([ui-design.md](ui-design.md)), decided 2026-12-10
+
+| # | Decision |
+| --- | --- |
+| D105 | **Liquid glass style:** translucent navy glass with light rim and top highlight over the environment; white content, one accent `#9CC2FF`, amber Pause, coral destructive; Inter. |
+| D106 | **Minimal text:** shell controls are icons only; text only where it is content or a value; launcher names appear on gaze. |
+| D107 | **Hover never solid white;** the reticle has a dark halo so the dwell ring is readable on any background. |
+| D108 | **Window controls row** under each window: close, minimize, move bar, resize (corner). No title bars. |
+| D109 | **No overlap by default:** windows open, restore and are summoned into the nearest free slot on the cylinder (angular extent + 3° gap). |
+| D110 | **Moving keeps the grab point:** the grabbed part stays under the reticle; the held window draws in front; dropped on another window, it slides to a free slot. |
+| D111 | **Launcher** opens where you look (world layer), fades windows to ~10%, round icons with names on gaze; apps open where the launcher was. |
+| D112 | **Dock:** tool strip + launcher button, running apps with open/minimized dots, Control Center button. |
+| D113 | **Control Center** (user layer, 0.95 m): Mac connection, headset input, recenter, input mode, dwell speed, environments, battery; windows dim to ~30%. |
+| D114 | **Gaze keyboard layout:** preview + three predictions, 64×56 px keys; windows rise ~10° and the dock drops while it's open. |
+| D115 | **Notifications:** top-centre capsule, fades after ~10 s unless gazed; dwell opens. |
+| D116 | **Environments in v1:** night lake (default), dusk, day; Cinema dims the environment to ~30%. |
+
 ## Proposed (not yet confirmed)
 
 | # | Proposal | Why |

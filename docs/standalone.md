@@ -35,7 +35,7 @@ Standalone isn't a separate mode. It's the same shell with different **window so
 
 | App | What it does | When |
 | --- | --- | --- |
-| **Home** | Launcher, dock, control center, notifications, settings, environments, pairing | **v1** |
+| **Home** | Launcher, dock, control center, notifications, settings, environments (night lake, dusk, day), pairing; see [ui-design.md](ui-design.md) | **v1** |
 | **Cinema** | Your videos and photos on a big virtual screen; 180°/360° videos wrap around you | **v1** |
 | **Browser** | Web pages as panels (semantic browser below) | v1.x |
 | **Files** | Local files and iCloud / Drive via the system picker; feeds Cinema and Browser | v1.x |
