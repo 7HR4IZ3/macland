@@ -190,6 +190,20 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 | D116 | **Environments in v1:** night lake (default), dusk, day; Cinema dims the environment to ~30%. |
 | D117 | **Reticle shows the mode:** glyph in place of the dot (move, resize, I-beam, scroll direction, menu, amber pause); blue while holding; plain dot over the dock. Menu tool opens a glass context menu beside the target. |
 
+### First-run setup and error states ([first-run-and-errors.md](first-run-and-errors.md)), decided 2026-12-10
+
+| # | Decision |
+| --- | --- |
+| D118 | **First run:** in hand: Welcome (with a "No Mac? Try Home and Cinema" path) → get the Mac app → pair by QR (6-digit fallback) → viewer QR or skip. In the headset: insert phone → recenter → ~1-minute skippable tutorial (dwell, dock tool, move a window; replayable) → Home. |
+| D119 | **Mac permissions just in time:** Accessibility required at first run; Screen Recording optional (placeholders without it); Input Monitoring on first use of headset input mode. Self-ticking checklist. |
+| D120 | **Phone permissions explained first:** a short screen before the Local Network and Camera prompts; denied → how to enable, with a Settings link. |
+| D121 | **Error timing:** under 1 s nothing; 1–3 s a subtle sign; over 3 s an explicit message. |
+| D122 | **Never lose your place:** affected windows freeze on their last frame and dim; one dwellable action per message; short plain text; no error codes. |
+| D123 | **Errors shown by scope:** window → dimmed window with badge; Mac → top banner, windows dimmed; connection → reconnect ring, then a Retry / Go to Home card; phone → banners only when it matters; failed action → reticle shake and rollback. |
+| D124 | **Wake Mac** via Wake-on-LAN (addresses in `Welcome.wake_macs`); a locked Mac can't be unlocked from the headset. |
+| D125 | **Reconnect:** invisible under 1 s, ring at 1–3 s, text at 3–15 s, Retry / Go to Home card after 15 s; windows undim in place. |
+| D126 | **Phone conditions:** heat steps down silently and warns only at critical; battery banners at 15% and 5%; recenter hint on drift. |
+
 ## Proposed (not yet confirmed)
 
 | # | Proposal | Why |

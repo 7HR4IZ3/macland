@@ -74,6 +74,8 @@ message Welcome {                  // Mac → phone
   uint64 host_time_us = 8;
   bytes resume_token = 9;          // for the next reconnect
   UpdateNeeded update_needed = 10; // set instead of a session when versions don't overlap
+  string host_name = 11;           // the Mac's name, for pairing and messages (D118)
+  repeated bytes wake_macs = 12;   // interface hardware addresses for Wake-on-LAN (D124)
 }
 
 enum GoodbyeReason {

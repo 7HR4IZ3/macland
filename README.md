@@ -2,7 +2,7 @@
 
 A visionOS-inspired spatial OS for phones in Cardboard-style VR viewers, with your Mac as the host.
 
-> **Status:** design complete (decisions D1–D117), project skeleton builds in CI; spikes next. Try the [3D UI kitchen sink](https://claude.ai/artifact/8TRdqWmLp6MB7rc5wtCC74) ([source](design/kitchensink/)). See the [roadmap](docs/roadmap.md) for v1 scope.
+> **Status:** design complete (decisions D1–D126), project skeleton builds in CI; spikes next. Try the [3D UI kitchen sink](https://claude.ai/artifact/8TRdqWmLp6MB7rc5wtCC74) ([source](design/kitchensink/)). See the [roadmap](docs/roadmap.md) for v1 scope.
 
 ![The MACLand shell (kitchen sink)](design/kitchensink/screenshots/1-home.jpg)
 
@@ -27,6 +27,7 @@ The result: crisp text even on low-resolution phones, tiny bandwidth, gaze targe
 | [Scene and layout](docs/scene-layout.md) | Legibility, world vs user layer, window manager, spatial rules |
 | [Rendering](docs/rendering.md) | Frame pipeline, text sharpness, glass, thermals |
 | [Interaction](docs/interaction.md) | Gaze and dwell, dock tools, physical buttons, Mac headset input mode |
+| [First run and errors](docs/first-run-and-errors.md) | Setup flow, permissions, error states and reconnecting |
 | [UI design](docs/ui-design.md) | Liquid glass style, window controls, launcher, dock, Control Center, keyboard ([mockups and kitchen sink](design/README.md)) |
 | [Action router](docs/action-router.md) | Turning phone actions into real effects on the Mac |
 | [Cross-cutting](docs/cross-cutting.md) | Pairing, security, performance targets, testing, platforms |

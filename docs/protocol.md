@@ -67,6 +67,7 @@ Notes:
 ## Versioning (D96)
 
 - **Protocol version `major.minor`**, currently **1.0**, exchanged in `Hello` / `Welcome`.
+- Before 1.0 ships, fields may still be added to 1.0 itself (e.g. `Welcome.host_name` and `Welcome.wake_macs`, D118/D124).
 - **Minor versions only add.** Protobuf ignores unknown fields; unknown kinds fall back; **field numbers are never reused**.
 - **Major = breaking**, as a new package (`macland.v2`). **The host supports the current and previous major**, so a client that hasn't updated keeps working for one release.
 - **Features by capability, not version:** optional features (styles, pixel patches, image formats, text edits, input mode, video) are used only when both sides list them.

@@ -52,7 +52,7 @@ Small and throwaway; each answers one question. Results update the docs and deci
 
 ## Phase 3: iOS flat client
 
-- Connection, pairing, resume (D28–D35, D79)
+- Connection, pairing, resume (D28–D35, D79); first-run screens and error states (D118–D126)
 - Compose component renderer, faithful mode, styles and font mapping (D15–D19)
 - Actions with prediction and rollback (D32)
 

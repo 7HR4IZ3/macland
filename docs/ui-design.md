@@ -109,4 +109,4 @@ v1 ships three pre-baked skyboxes: **night lake** (default), **dusk** and **day*
 
 - Turn these values into the Compose theme (`shared-ui`) and renderer constants when Phase 4 starts.
 - Validate sizes, colours and the reticle halo on the iPhone 11 in a viewer (spike S3).
-- Still to design before Phases 3–4: first-run setup, error states (driven by `HostState`).
+- First-run setup and error states: [first-run-and-errors.md](first-run-and-errors.md) (D118–D126).
