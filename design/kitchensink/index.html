@@ -26,6 +26,11 @@ html,body{margin:0;height:100%;background:#060B1C;color:#fff;font:16px/1.5 Inter
 #ctl button[aria-pressed=true]{background:#fff;color:#0B1430}
 #ctl button:focus-visible{outline:2px solid #9CC2FF;outline-offset:2px}
 #ctl svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#states{position:fixed;right:16px;bottom:84px;border-radius:24px;padding:8px;display:grid;gap:2px;min-width:240px;max-height:calc(100vh - 110px);overflow:auto}
+#states[hidden]{display:none}
+#states button{all:unset;cursor:pointer;padding:10px 14px;border-radius:16px;font-size:14px;color:#fff}
+#states button:hover,#states button:focus-visible{background:rgba(255,255,255,.14)}
+#states button[aria-checked=true]{background:#fff;color:#0B1430}
 #lens{position:fixed;inset:0;pointer-events:none;display:none}
 #lens div{position:absolute;top:0;bottom:0;width:50%;background:radial-gradient(circle at 50% 50%,transparent 0,transparent min(23vw,44vh),#000 min(25vw,48vh))}
 #lens .r{left:50%}
@@ -35,7 +40,21 @@ html,body{margin:0;height:100%;background:#060B1C;color:#fff;font:16px/1.5 Inter
 <div id="lens" aria-hidden="true"><div></div><div class="r"></div></div>
 <div id="load">Loading the scene…</div>
 <div id="hint" class="glass" role="status">Drag to look around · rest your gaze to select</div>
+<div id="states" class="glass" hidden role="menu" aria-label="Simulate a state">
+  <button role="menuitem" data-s="none">Normal</button>
+  <button role="menuitem" data-s="busy">App not responding</button>
+  <button role="menuitem" data-s="hidden">Window hidden on the Mac</button>
+  <button role="menuitem" data-s="asleep">Mac asleep</button>
+  <button role="menuitem" data-s="locked">Mac locked</button>
+  <button role="menuitem" data-s="access">Accessibility removed</button>
+  <button role="menuitem" data-s="conn">Connection lost</button>
+  <button role="menuitem" data-s="hot">Phone too hot</button>
+  <button role="menuitem" data-s="battery">Battery low</button>
+  <button role="menuitem" data-s="drift">View drifted</button>
+  <button role="menuitem" data-s="fail">Action failed</button>
+</div>
 <div id="ctl" class="glass">
+  <button id="bEx" aria-expanded="false" aria-controls="states" aria-label="Simulate states" title="Simulate states"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3M7.5 14h9"/></svg></button>
   <button id="bMo" aria-pressed="false" aria-label="Head tracking with motion sensors" title="Head tracking"><svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M3 9a9 9 0 0 0 0 6M21 9a9 9 0 0 1 0 6"/></svg></button>
   <button id="bRe" aria-label="Recenter (R)" title="Recenter (R)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
   <button id="bSt" aria-pressed="false" aria-label="Cardboard stereo view (S)" title="Stereo (S)"><svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="10" rx="4"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="12" r="2"/></svg></button>
@@ -47,7 +66,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.m
 const deg = Math.PI / 180, R = 1.3, K = 0.00142, S = 2;   // 16 px ≈ 1° at 1.3 m (D37)
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = (dt, r) => Math.min(1, dt * r);
-const G = { lift: 0, liftT: 0, dim: 1, dwellMs: 800, mode: 0, headset: false, env: 0, sky: 1 };
+const G = { lift: 0, liftT: 0, dim: 1, macDim: 1, macBlock: false, time: 0, dwellMs: 800, mode: 0, headset: false, env: 0, sky: 1 };
 
 const stage = document.getElementById('stage');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -127,7 +146,8 @@ const ICON = {
   del: 'M9 5h11v14H9l-6-7zM13 10l4 4M17 10l-4 4', ret: 'M19 6v6H6M10 8l-4 4 4 4', kbdown: 'M5 4h14v9H5zM8 8h8M9 17l3 3 3-3',
   wifi: 'M4 10a11 11 0 0 1 16 0M7.5 13.5a6 6 0 0 1 9 0M12 17.5h.01', bt: 'M7 7l10 10-5 4V3l5 4L7 17', bell: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 20.5h4',
   wave: 'M3 12h4l2-5 4 10 2-5h6', ibeam: 'M9 4h6M9 20h6M12 4v16', up: 'M12 18V6M7 11l5-5 5 5', down: 'M12 6v12M7 13l5 5 5-5',
-  copy: 'M8 8h11v11H8zM5 16V5h11', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', search: 'M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13M20 20l-4.8-4.8'
+  copy: 'M8 8h11v11H8zM5 16V5h11', moon: 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z', lock: 'M7 11h10v9H7zM9 11V8a3 3 0 0 1 6 0v3',
+  thermo: 'M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0zM12 9v7', person: 'M12 3.5a1.8 1.8 0 1 0 0 .01M5 8l7 1.2L19 8M12 9.2V14l-3 6M12 14l3 6', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', search: 'M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13M20 20l-4.8-4.8'
 };
 const P2 = {}; for (const k in ICON) P2[k] = new Path2D(ICON[k]);
 function icon(x, name, cx, cy, col, size = 24, fill = false) {
@@ -181,7 +201,7 @@ class Panel {
   show(on) { this.target = on ? 1 : 0; }
   enabled() {
     if (!this.mesh.visible) return false;
-    if (this.win) return this.win.state === 'open' && this.win.vis > .8 && G.dim > .9;
+    if (this.win) return this.win.state === 'open' && this.win.vis > .8 && G.dim > .9 && !this.win.err && !G.macBlock;
     return this.vis > .6;
   }
   dwellMs() { return this.dwell ? this.dwell * (this.scaled ? G.dwellMs / 800 : 1) : G.dwellMs; }
@@ -406,7 +426,7 @@ class Win {
     const self = this;
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(a.w * K * 1.12, (a.h * K + .08) * 1.12), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0 }));
     this.shadow.position.set(0, -.03, -.03); this.shadow.renderOrder = -1; this.g.add(this.shadow);
-    this.content = new Panel({ w: a.w, h: a.h, parent: this.g, local: [0, 0, 0], win: this, vis: 0, draw: (x, p) => a.draw.call(a, x, p, self), regions: a.regions ? () => a.regions.call(a, self.content, self) : null });
+    this.content = new Panel({ w: a.w, h: a.h, parent: this.g, local: [0, 0, 0], win: this, vis: 0, draw: (x, p) => { if (self.err && self.err.kind === 'hidden') glass(x, p.w, p.h, 36, .58); else a.draw.call(a, x, p, self); if (self.err) drawWinErr(x, p, self); }, regions: a.regions ? () => a.regions.call(a, self.content, self) : null });
     const cw = Math.max(a.w, 320);
     this.chrome = new Panel({ w: cw, h: 52, parent: this.g, local: [0, -(a.h / 2 * K + .012 + 26 * K), .002], win: this, vis: 0, passThrough: true, dwell: 600, order: 1,
       regions: () => [{ id: 'close', x: 0, y: 4, w: 44, h: 44, act: () => closeWin(self) }, { id: 'min', x: 52, y: 4, w: 44, h: 44, act: () => minWin(self) },
@@ -429,7 +449,7 @@ class Win {
     this.g.position.set(-Math.sin(this.yaw) * Math.cos(p) * R, Math.sin(p) * R, -Math.cos(this.yaw) * Math.cos(p) * R);
     this.g.rotation.set(p, this.yaw, 0); this.g.scale.setScalar(this.scale * (.82 + .18 * this.vis));
     this.g.visible = this.vis > .01; this.content.mesh.visible = this.chrome.mesh.visible = true;
-    const o = this.vis * G.dim;
+    const o = this.vis * G.dim * G.macDim;
     this.content.mesh.material.opacity = o; this.chrome.mesh.material.opacity = o; this.shadow.material.opacity = o * .55;
     const held = moving && moving.w === this ? 10 : 0; this.content.mesh.renderOrder = held; this.chrome.mesh.renderOrder = 1 + held; this.shadow.renderOrder = held - 1;   // a held window draws in front
   }
@@ -576,6 +596,90 @@ const toast = new Panel({ w: 280, h: 60, layer: user, pitch: 21 * deg, dist: 1.0
     text(x, 'Flight times', 62, 28, 18, '#fff', 600); text(x, 'Friday itinerary attached', 62, 48, 14, 'rgba(255,255,255,.6)');
   } });
 
+// ---------- Error states (D121–D126): freeze and dim, never lose your place ----------
+function spinner(x, cx, cy, r, col = '#fff', lw = 2.4) { const a = G.time * 6; x.strokeStyle = col; x.lineWidth = lw; x.lineCap = 'round'; x.beginPath(); x.arc(cx, cy, r, a, a + Math.PI * 1.4); x.stroke(); }
+function errCapsule(x, cx, cy, label, spin, ic) {
+  x.font = F(17, 500); const w = x.measureText(label).width + 70, X = cx - w / 2;
+  x.save(); x.translate(X, cy - 26); glass(x, w, 52, 26, .86); x.restore();
+  if (spin) spinner(x, X + 30, cy, 9); else icon(x, ic, X + 30, cy, '#fff', 20);
+  text(x, label, X + 50, cy + 6, 17, '#fff', 500);
+}
+function drawWinErr(x, p, w) {
+  const e = w.err, late = e.t > 3;
+  if (e.kind === 'busy') {
+    x.save(); x.beginPath(); x.roundRect(1, 1, p.w - 2, p.h - 2, 36); x.fillStyle = 'rgba(8,14,32,.5)'; x.fill(); x.restore();
+    disc(x, p.w - 34, 34, 18, 'rgba(24,34,64,.85)'); spinner(x, p.w - 34, 34, 8);
+    if (late) errCapsule(x, p.w / 2, p.h / 2, 'Waiting for ' + w.app.name, true);
+  } else if (e.kind === 'hidden') {
+    icon(x, 'lock', p.w / 2, p.h / 2 - (late ? 34 : 0), 'rgba(255,255,255,.7)', 40);
+    if (late) { x.textAlign = 'center'; text(x, 'Hidden on your Mac', p.w / 2, p.h / 2 + 34, 18, 'rgba(255,255,255,.75)', 500); x.textAlign = 'left'; }
+  }
+}
+const ERR = { kind: null, t: 0, busy: 0 };
+const ERRS = {
+  asleep: { icon: 'moon', text: 'Your Mac is asleep', action: 'Wake Mac', mac: true },
+  locked: { icon: 'lock', text: 'Unlock your Mac to continue', mac: true },
+  access: { icon: 'person', text: 'Allow Accessibility on your Mac', mac: true },
+  conn: { icon: 'spin', text: 'Reconnecting to MacBook Air…', mac: true },
+  hot: { icon: 'thermo', text: 'Phone is hot · streaming paused', mac: true, now: true, col: '#F4C77A' },
+  battery: { icon: 'battery', text: 'Battery 14%', ttl: 6, now: true },
+  drift: { icon: 'recenter', text: 'View drifted', action: 'Recenter', ttl: 14, now: true }
+};
+function bannerLayout(x) {
+  const e = ERRS[ERR.kind]; if (!e) return null;
+  const compact = !e.now && ERR.t < 3, label = ERR.busy ? (ERR.kind === 'asleep' ? 'Waking MacBook Air…' : 'Connecting to MacBook Air…') : e.text, action = !ERR.busy && e.action;
+  x.font = F(18, 500); const tw = x.measureText(label).width; x.font = F(17, 600); const aw = action ? x.measureText(action).width + 40 : 0;
+  const w = compact ? 64 : 64 + tw + 24 + (action ? aw + 8 : 0);
+  return { compact, label, action, aw, w, x0: (720 - w) / 2 };
+}
+const banner = new Panel({ w: 720, h: 64, layer: user, pitch: 21 * deg, dist: 1.0, order: 9, vis: 0, target: 0, dwell: 600, passThrough: true,
+  regions() { const L = bannerLayout(this.x); return L && L.action && !L.compact ? [{ id: 'act', x: L.x0 + L.w - L.aw - 8, y: 8, w: L.aw, h: 48, act: errAction }] : []; },
+  draw(x, p) {
+    const L = bannerLayout(x); if (!L) return; const e = ERRS[ERR.kind];
+    x.save(); x.translate(L.x0, 0); glass(x, L.w, 64, 32, .86, gazed(p)); x.restore();
+    const cx = L.x0 + 32;
+    if (e.icon === 'spin' || ERR.busy || (L.compact && e.mac)) spinner(x, cx, 32, 10);
+    else if (e.icon === 'battery') { x.strokeStyle = '#FF8A7A'; x.lineWidth = 1.8; x.beginPath(); x.roundRect(cx - 13, 24, 24, 16, 4); x.stroke(); pill(x, cx - 10, 27, 5, 10, 2, '#FF8A7A'); pill(x, cx + 12, 29, 3, 6, 1, '#FF8A7A'); }
+    else icon(x, e.icon, cx, 32, e.col || '#fff', 22);
+    if (L.compact) return;
+    text(x, L.label, L.x0 + 58, 38, 18, '#fff', 500);
+    if (L.action) { const X = L.x0 + L.w - L.aw - 8; pill(x, X, 8, L.aw, 48, 24, isHover(p, 'act') ? 'rgba(156,194,255,.75)' : 'rgba(156,194,255,.45)'); x.textAlign = 'center'; text(x, L.action, X + L.aw / 2, 38, 17, '#fff', 600); x.textAlign = 'left'; }
+  } });
+const card = new Panel({ w: 460, h: 236, layer: user, pitch: 1 * deg, dist: .95, order: 12, vis: 0, target: 0, dwell: 600,
+  regions: () => [{ id: 'retry', x: 24, y: 160, w: 200, h: 52, act: () => { card.show(false); ERR.t = 3; ERR.busy = 2.5; } }, { id: 'home', x: 236, y: 160, w: 200, h: 52, act: goHome }],
+  draw(x, p) {
+    glass(x, p.w, p.h, 36, .9);
+    disc(x, 54, 56, 26, 'rgba(255,255,255,.1)'); icon(x, 'wifi', 54, 56, '#fff', 24);
+    text(x, "Can't reach MacBook Air", 96, 50, 22, '#fff', 600);
+    text(x, 'Check that your Mac is on and', 96, 80, 16, 'rgba(255,255,255,.7)'); text(x, 'on the same Wi-Fi as this phone.', 96, 102, 16, 'rgba(255,255,255,.7)');
+    pill(x, 24, 160, 200, 52, 26, isHover(p, 'retry') ? 'rgba(156,194,255,.8)' : 'rgba(156,194,255,.5)'); pill(x, 236, 160, 200, 52, 26, isHover(p, 'home') ? 'rgba(255,255,255,.3)' : 'rgba(255,255,255,.12)');
+    x.textAlign = 'center'; text(x, 'Retry', 124, 192, 18, '#fff', 600); text(x, 'Go to Home', 336, 192, 18, '#fff', 500); x.textAlign = 'left';
+  } });
+function errAction() { if (ERR.kind === 'asleep') ERR.busy = 2.5; else if (ERR.kind === 'drift') { recenter(); clearErr(); } }
+function goHome() { clearErr(); for (const w of Object.values(wins)) if (w.state === 'open' && !w.app.builtin) minWin(w); showLauncher(true); }
+function clearErr() { ERR.kind = null; ERR.t = 0; ERR.busy = 0; banner.show(false); card.show(false); }
+function simulate(kind) {
+  clearErr(); for (const w of Object.values(wins)) if (w.err) { w.err = null; w.content.redraw(); }
+  if (kind === 'busy' || kind === 'hidden') { const id = kind === 'busy' ? 'mail' : 'music'; if (!wins[id] || wins[id].state !== 'open') openApp(id); wins[id].err = { kind, t: 0 }; wins[id].content.redraw(); }
+  else if (kind === 'fail') st.shake = .45;
+  else if (ERRS[kind]) { ERR.kind = kind; ERR.t = 0; toast.show(false); }
+}
+function tickErr(dt) {
+  for (const w of Object.values(wins)) if (w.err) { const was = w.err.t; w.err.t += dt; if (Math.floor(was * 12) !== Math.floor(w.err.t * 12)) w.content.redraw(); }
+  const e = ERRS[ERR.kind];
+  if (e) {
+    ERR.t += dt;
+    if (ERR.busy) { ERR.busy -= dt; if (ERR.busy <= 0) { clearErr(); return; } }
+    const on = e.now || ERR.t > 1; banner.show(on && !(ERR.kind === 'conn' && card.target));
+    if (ERR.kind === 'conn' && ERR.t > 15 && !ERR.busy && !card.target) card.show(true);
+    if (e.ttl && ERR.t > e.ttl) clearErr();
+    if (banner.vis > .01 && Math.floor((ERR.t - dt) * 15) !== Math.floor(ERR.t * 15)) banner.redraw();
+  }
+  const mac = e && e.mac && (e.now || ERR.t > 1);
+  if (mac && !G.macBlock && st.kb) showKb(false);   // nothing to type into while the Mac is unavailable
+  G.macBlock = !!mac; G.macDim += ((mac ? (e.now || ERR.t > 3 ? .4 : .7) : 1) - G.macDim) * ease(dt, 6);
+}
+
 // ---------- Context menu (Menu tool, D62): opens beside what you dwelled on ----------
 const CTX = [['open', 'Open', 'fwd'], ['copy', 'Copy', 'copy'], ['share', 'Share', 'share'], ['del', 'Delete', 'trash']];
 const ctxMenu = new Panel({ w: 240, h: 16 + CTX.length * 58, dist: 1.12, order: 11, vis: 0, target: 0, dwell: 600,
@@ -659,8 +763,10 @@ function frame(dt, now) {
   }
   for (const w of Object.values(wins)) w.update(dt);
   dock.pitch += (dock.pitchT - dock.pitch) * ease(dt, 8); dock.place();
+  G.time = now; tickErr(dt);
+  toast.pitch = banner.pitch = 21 * deg + G.lift; toast.place(); banner.place();   // stay above windows when they rise for the keyboard
   if (st.ctx) { st.ctxT = gazed(ctxMenu) ? 0 : st.ctxT + dt; if (st.ctxT > 4) showCtx(false); }
-  if (now > 3 && !st.toastShown) { st.toastShown = true; toast.show(true); }
+  if (now > 3 && !st.toastShown && !ERR.kind) { st.toastShown = true; toast.show(true); }
   if (now > 12 && toast.target && !gazed(toast)) toast.show(false);
   // lazy follow of the user layer: eases round after a sustained turn, frozen while gazed
   const d = wrap(yaw - follow.yaw), gazingUser = hover && hover.p.layer === user;
@@ -714,6 +820,7 @@ function frame(dt, now) {
   // reticle sits on the surface it hits, constant angular size
   const dir = fwdDir(), pos = point ? point.clone().addScaledVector(dir, -.01) : dir.clone().multiplyScalar(2);
   ret.position.copy(pos); ret.quaternion.copy(camera.quaternion);
+  if (st.shake > 0) { st.shake -= dt; ret.position.addScaledVector(new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion), Math.sin(st.shake * 70) * .012 * st.shake * pos.length()); }   // failed action (D123)
   const onUI = hit && (hit.p.dock || hit.p === cc || hit.p === kb || hit.p === launcher || hit.p === ctxMenu || hit.p === toast);
   const onContent = hit && hit.p.win && hit.p === hit.p.win.content, rid = hit && hit.r && hit.r.id;
   let g = null, gc = '#ffffff';
@@ -746,7 +853,7 @@ addEventListener('keydown', e => {
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) { keysDown.add(e.key); e.preventDefault(); hideHint(); }
   if (e.key === 'r' || e.key === 'R') recenter();
   if (e.key === 's' || e.key === 'S') toggleStereo();
-  if (e.key === 'Escape') { showCtx(false); showLauncher(false); showCC(false); if (st.kb) showKb(false); }
+  if (e.key === 'Escape') { setMenu(false); showCtx(false); showLauncher(false); showCC(false); if (st.kb) showKb(false); }
   if (e.key === ' ' && hover && hover.r) { e.preventDefault(); fire(hover); redrawAll(); dw.fired = true; }   // physical click (D63)
 });
 addEventListener('keyup', e => keysDown.delete(e.key));
@@ -776,6 +883,13 @@ function toggleStereo() { stereoOn = !stereoOn; document.getElementById('bSt').s
 document.getElementById('bRe').onclick = recenter;
 document.getElementById('bSt').onclick = toggleStereo;
 document.getElementById('bMo').onclick = toggleMotion;
+const statesMenu = document.getElementById('states'), bEx = document.getElementById('bEx');
+function setMenu(open) { statesMenu.hidden = !open; bEx.setAttribute('aria-expanded', open); bEx.setAttribute('aria-pressed', open); if (open) statesMenu.querySelector('button').focus(); }
+bEx.onclick = () => setMenu(statesMenu.hidden);
+statesMenu.addEventListener('click', e => {
+  const b = e.target.closest('button[data-s]'); if (!b) return;
+  simulate(b.dataset.s); statesMenu.querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', x === b)); setMenu(false); hideHint();
+});
 const hint = document.getElementById('hint'); let hintGone = false, sayT = 0;
 function hideHint() { if (!hintGone) { hintGone = true; setTimeout(() => hint.style.opacity = 0, 2500); } }
 function say(s) { hint.textContent = s; hint.style.opacity = 1; clearTimeout(sayT); sayT = setTimeout(() => hint.style.opacity = 0, 2600); }
@@ -807,7 +921,7 @@ function step(dt, now) {
 }
 function loop(t) { if (!running) return; const dt = Math.min(.05, (t - t0) / 1000); t0 = t; step(dt, (t - start) / 1000); requestAnimationFrame(loop); }
 // Test hook: lets an automated check pose the camera and step frames
-window.__ml = { look(y, p) { yaw = y * deg; pitch = p * deg; }, stop() { running = false; }, step(n = 1, dt = 1 / 30) { for (let i = 0; i < n; i++) { this.t = (this.t || 3.5) + dt; step(dt, this.t); } }, showLauncher, showKb, showCC, openApp, tool(t) { pickTool(t); } };
+window.__ml = { look(y, p) { yaw = y * deg; pitch = p * deg; }, stop() { running = false; }, step(n = 1, dt = 1 / 30) { for (let i = 0; i < n; i++) { this.t = (this.t || 3.5) + dt; step(dt, this.t); } }, showLauncher, showKb, showCC, openApp, simulate, tool(t) { pickTool(t); } };
 document.fonts.ready.then(() => { redrawAll(); document.getElementById('load').remove(); requestAnimationFrame(loop); });
 }
 </script>

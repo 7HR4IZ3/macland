@@ -38,10 +38,11 @@ Drag or use the arrow keys to look around; rest the centre of the view on a cont
 | Notification capsule; dwell opens Mail | D115 |
 | Cinema window dims the environment | D86, D116 |
 | Apps: Notes, Mail, Music, Photos, Files, Browser, Calendar, Messages, Terminal, Settings | (sample content) |
+| Error states (flask button): app not responding, window hidden, Mac asleep/locked, Accessibility removed, connection lost with Retry / Go to Home, phone hot, battery low, view drifted, failed action | D121–D126 |
 | Cardboard side-by-side stereo view (no lens distortion); motion-sensor head tracking | D48, D57 |
 
 The app windows are drawn by hand to look like streamed Mac apps; the real client builds them from the AX tree.
 
 ## Test hook
 
-`window.__ml` lets a headless browser pose the camera and render exact frames: `look(yawDeg, pitchDeg)`, `stop()`, `step(frames)`, `showLauncher(on)`, `showKb(on)`, `showCC(on)`, `openApp(id)`, `tool(name)`.
+`window.__ml` lets a headless browser pose the camera and render exact frames: `look(yawDeg, pitchDeg)`, `stop()`, `step(frames)`, `showLauncher(on)`, `showKb(on)`, `showCC(on)`, `openApp(id)`, `tool(name)`, `simulate(state)`.
