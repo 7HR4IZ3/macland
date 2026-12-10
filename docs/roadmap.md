@@ -28,7 +28,7 @@ Small and throwaway; each answers one question. Results update the docs and deci
 | S2 | **Compose → Metal texture** | Fast enough on an iPhone 11 with redraw-on-change? | Several panels at 60 fps measured; else switch panel drawing to Skia/Skiko |
 | S3 | **Cardboard SDK on iPhone 11** | Stereo + distortion at 60 fps; is text sharp enough at ~1.3×? | Test scene with text panels; legibility numbers (D37) checked |
 | S4 | **Transport** | Framing + TLS over Network.framework: round trip on home Wi-Fi? | Action → ack and patch latency measured against D81 |
-| S5 | **Window resize reflow** | Do apps reflow well when resized to the panel budget (D38)? | Finder, Notes, Mail, Safari, Slack, VS Code checked at ~600 pt wide |
+| S5 | **Window resize reflow** (done 2026-12-10, `tools/reflow-check`; results in [scene-layout.md](scene-layout.md#spike-s5-how-apps-reflow-when-resized-2026-12-10), proposals P8–P10; VS Code and Mail not installed/set up, Slack stood in for Electron) | Do apps reflow well when resized to the panel budget (D38)? | Finder, Notes, Mail, Safari, Slack, VS Code checked at ~600 pt wide |
 
 ## Phase 1: foundations
 
@@ -98,7 +98,7 @@ Small and throwaway; each answers one question. Results update the docs and deci
 | Text not sharp enough at ~10 px/degree | S3 measures it; direct panel distortion (D48); larger text floor |
 | AX reads too slow on big trees | Batching, notifications, visible-only reads, per-app queues (D20–D24) |
 | Apps with poor or hidden trees | Enablement flags, pixel fallback (D25–D26) |
-| Apps reflow badly when resized | S5; opt-out per app (D38) |
+| Apps reflow badly when resized | S5 found Slack (and Xcode below ~600 pt) don't reflow; opt-out per app (D38, P9) |
 | Dwell causing accidental actions | Safeguards, Pause tool, confirmations (D60, D62) |
 | Motion sickness | 60 fps floor, no head-locked UI beyond the reticle, lazy-follow user layer (D40, D52) |
 | iPhone 11 thermals | 3DoF camera-off default, thermal step-down, soak test (D52, D81) |

@@ -74,6 +74,7 @@ The ack goes out as soon as the AX call returns (D32); the visible outcome follo
 - When a window goes to full detail: **save its original frame to disk**, then resize to the panel budget (D38).
 - **Restore** when the window leaves full detail, on disconnect, on host quit, and **on next launch after a crash** (that's why it's on disk).
 - Opt-out per app.
+- From spike S5 ([scene-layout.md](scene-layout.md#spike-s5-how-apps-reflow-when-resized-2026-12-10)): apps enforce their own minimum width, so read the frame back after resizing (P8); give resizes a timeout of about 1 s or more, since Xcode once timed out at 1 s and resized anyway; and re-snapshot the window after its tree settles (0.25–0.9 s native, 2–3 s for web pages).
 
 ## 8. Safety (D77)
 

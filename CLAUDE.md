@@ -68,10 +68,10 @@ Smaller design areas, decided just before the phase that needs them:
 
 ## Next steps, in order
 
-1. `cd tools/ax-explorer && swift build -c release` (already compiles in CI).
-2. Make sure the terminal app has Accessibility permission, then run `ax-explorer bench` (and `--visible-only`, `--electron` / `--enhanced-ui` variants) and `ax-explorer watch` on a few apps.
-3. Use `ax-dumps/summary.md` to fill in the **App coverage** table and **Performance targets** in `docs/semantic-streaming.md` with measured numbers. Do **not** commit raw dumps: they can contain personal content (`ax-dumps/` is git-ignored).
-4. Then spikes S2 (Compose → Metal texture on iPhone 11), S3 (Cardboard SDK + text sharpness on iPhone 11), S4 (transport latency), S5 (window resize reflow). See `docs/roadmap.md`.
+1. S1 (`tools/ax-explorer`) and S5 (`tools/reflow-check`) are done on the dev Mac: results in `docs/semantic-streaming.md`, `docs/capture.md` and `docs/scene-layout.md`. Small S1 gaps: Mail (needs an account), Chrome, async after-action timing. Do **not** commit raw dumps or screenshots: they contain personal content (`ax-dumps/` is git-ignored).
+2. Spike S4 (transport latency: framing + TLS over Network.framework on home Wi-Fi) can run Mac-only with the existing Kotlin/Swift framing.
+3. Spikes S2 (Compose → Metal texture) and S3 (Cardboard SDK + text sharpness) need the iPhone 11. See `docs/roadmap.md`.
+4. Proposals P8–P10 in `docs/decisions.md` (from S5) await the owner's confirmation.
 5. Phase 1 is done; next is Phase 2 (Mac host core), which needs S1's numbers and a Mac to run against. Without a Mac: more shared-core work (scene/window manager from the kitchen sink, D109–D110) and iOS snapshot inflate via the Compression framework.
 
 ## CI

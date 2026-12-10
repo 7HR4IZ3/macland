@@ -16,6 +16,24 @@ So Mac windows can't be shown 1:1. Three tools combine (D38–D39, D42):
 2. **Split into panels** in spatial mode: sidebars and inspectors become their own panels.
 3. **Focus lens:** the dock's Lens tool (or pinch) magnifies dense or pixel areas 2×.
 
+### Spike S5: how apps reflow when resized (2026-12-10)
+
+Measured with `tools/reflow-check` on the dev Mac (M1 Air, macOS 27): each app's focused window resized through `AXSize` to 800, 600 and 480 pt wide (height kept), screenshotted, then restored. Every window was restored exactly.
+
+| App | Narrowest it allows | Reflow | Notes |
+| --- | --- | --- | --- |
+| Safari (Wikipedia article) | 574 pt | **Excellent** | The page switches to its mobile layout. Re-layout takes 2–3 s before the tree is stable. |
+| Finder (icon view) | 516 pt | **Good** | The icon grid drops to two columns; the sidebar stays. |
+| Notes | 701 pt | **Good**, but above the budget | The three columns narrow. |
+| Xcode (project, no editor open) | ≤ 480 pt | Good at 600; **clips the navigator** at 480 | |
+| System Settings | 736 pt, fixed | n/a | Can't be resized; 736 pt is already close to the budget. |
+| Slack | 668 pt | **Poor** | Doesn't reflow: the message pane is cut off at the right even at 800 pt. Chromium reports clipped frames, so AX shows no overflow; only a screenshot reveals it. |
+
+- **Apps set their own minimum width**, often above 600 pt. The host should ask for the budget and accept whatever frame the window reports (P8).
+- **Toolbar controls leave the AX tree** as a window narrows: they move into a "more toolbar items" `AXPopUpButton` (Finder 15 → 6 controls, Xcode 41 → 31, Notes 16 → 12, Safari 15 → 12). Pressing it opens an `AXMenu` with the hidden items and their submenus, so the host can stream them as a menu (P10).
+- **Resizing is fast; settling isn't always.** The `AXSize` call returns in 1–185 ms; the tree settles in 0.25–0.9 s for native apps and Slack, and 2–3 s for Safari while the page re-lays-out. Xcode once returned a timeout (`-25204` at a 1 s limit) and resized anyway. Treat the post-resize tree as a fresh snapshot after settling.
+- **Some apps don't reflow** (Slack, and Xcode below ~600 pt): they need the per-app opt-out (P9), a wider budget, or a hidden sidebar.
+
 ## Units and comfort numbers (D37)
 
 Layout uses **degrees and metres**, never pixels.
