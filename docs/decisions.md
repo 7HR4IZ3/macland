@@ -206,6 +206,8 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 | D127 | **Resize to `max(budget, the app's minimum)`, then accept what the window reports** (refines D38). From spike S5. |
 | D128 | **Default the resize opt-out (D38) to on for apps that don't reflow**, starting with Slack; ship a small built-in list, and let the user change it per app. From spike S5. |
 | D129 | **Treat a toolbar's "more toolbar items" button as a menu source.** When a window is narrowed, read the overflow menu's items and stream them as the overflowed controls. From spike S5. |
+| D130 | **Receiver-confirmed credit for the bulk lanes (4–5):** the client confirms received chunk bytes on the control lane; the host keeps unconfirmed bulk bytes ≤ a window of measured delivery rate × (min RTT + ~20 ms), floor one chunk. Lanes 0–3 are never held back. (Refines D29/D31.) From spike S4. |
+| D131 | **Chunk size follows the link:** ≤ ~5 ms of airtime at the measured rate, between 1 KB and 16 KB (refines D29's fixed ≤ 16 KB). From spike S4. |
 
 ## Proposed (not yet confirmed)
 
@@ -221,8 +223,8 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 | P8 | ~~Resize to `max(budget, the app's minimum)`, then accept what the window reports~~ → decided, see D127 | |
 | P9 | ~~Default the resize opt-out (D38) to on for apps that don't reflow~~ → decided, see D128 | |
 | P10 | ~~Treat a toolbar's "more toolbar items" button as a menu source~~ → decided, see D129 | |
-| P11 | **Receiver-confirmed credit for the bulk lanes (4–5):** the client confirms received chunk bytes on the control lane; the host keeps unconfirmed bulk bytes ≤ a window of measured delivery rate × (min RTT + ~20 ms), floor one chunk. Lanes 0–3 are never held back. (Refines D29/D31.) | S4: the lane scheduler only orders frames it still holds; bytes already in Network.framework and the kernel's send buffer go first. With 4 MB written ahead, actions waited 0.8–3.4 s even without a radio; a 64 KB write limit still allowed 39–87 ms at p95; receiver credit kept p95 at 1.7–2.8 ms. |
-| P12 | **Chunk size follows the link:** ≤ ~5 ms of airtime at the measured rate, between 1 KB and 16 KB (refines D29's fixed ≤ 16 KB). | S4: on a ~1 Mbit/s Wi-Fi link one 16 KB chunk is ~130 ms, so "an action waits behind at most one chunk" still means > 100 ms. |
+| P11 | ~~Receiver-confirmed credit for the bulk lanes (4–5)~~ → decided, see D130 | |
+| P12 | ~~Chunk size follows the link~~ → decided, see D131 | |
 
 ## Open questions
 
