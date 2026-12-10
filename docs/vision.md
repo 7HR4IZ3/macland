@@ -31,7 +31,7 @@ A spatial operating system for a phone in a Cardboard viewer that works on its o
 ## Spatial features
 
 - **3DoF everywhere, 6DoF where possible.** ARKit / ARCore world tracking for room-anchored panels and walking around.
-- **Passthrough blend.** A dial between the real room (rear camera) and a virtual environment, like Vision Pro's Digital Crown.
+- **Passthrough blend (later phase; v1 is skybox-only, D54).** A dial between the real room (rear camera) and a virtual environment, like Vision Pro's Digital Crown.
 - **Saved layouts per place:** "desk", "couch", "bed".
 - **Comfort:** recenter, seated / standing, reduced motion, viewer profiles via Cardboard QR codes.
 

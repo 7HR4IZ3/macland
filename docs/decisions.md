@@ -73,6 +73,20 @@ Goal: light, fast, low bandwidth.
 | D45 | **4–6 full-detail panels** on the iPhone 11; texture resolution follows apparent size. |
 | D46 | **Focus lens opens** on ~1 s dwell-hold or pinch-spread; closes when you look away. |
 
+### Rendering ([rendering.md](rendering.md)), decided 2026-12-10
+
+| # | Decision |
+| --- | --- |
+| D47 | **Thin native renderers** (Metal / GLES 3) draw the scene list from shared Kotlin; panel contents redraw only when changed, with **two textures per panel**. |
+| D48 | **Cardboard SDK distortion with eye images at ~1.3×** to start; **direct panel distortion** (single resample) is the upgrade if text is soft. |
+| D49 | **Panel textures at apparent size, with mipmaps.** |
+| D50 | **Frosted glass from a pre-blurred skybox.** |
+| D51 | **Latest head pose** just before drawing, **own render thread**, **zero-copy** video and image textures. |
+| D52 | **Thermal step-down:** resolution → redraw rate → full-detail panels → camera features; never the frame rate. |
+| D53 | **v1 environments: simple skyboxes** with a floor hint. |
+| D54 | **Passthrough deferred to a later phase** (mono at infinity, optional, paused first when hot). |
+| D55 | **Debug overlay** toggled from control center. |
+
 ## Proposed (not yet confirmed)
 
 | # | Proposal | Why |

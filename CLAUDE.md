@@ -43,7 +43,8 @@ The owner is going through the system part by part, in this order, deciding each
 - **2. Capture: decided** → `docs/capture.md` (D20–D27). Window list from the window server, AX only for full-detail windows, per-app queues with short timeouts, notifications + after-action checks + slow background check, two-step stable IDs, low-res pixel stream for colours and patches.
 - **3. Sync and action channels: decided** → `docs/channels.md` (D28–D36). TLS over TCP with own framing (native sockets, shared Kotlin framing), six priority lanes with 16 KB chunks, latest-state-wins backpressure, instant actions with prediction and rollback, resume tokens, pinned certificates, WebRTC for video later.
 - **4. Scene and layout: decided** → `docs/scene-layout.md` (D37–D46). Legibility drives layout (~10 px/degree on iPhone 11): host resizes Mac windows so apps reflow, spatial split, focus lens. **Two kinds of space:** world layer (windows, launcher) stays put; user layer (dock, keyboard, notifications, control center) follows the user with lazy follow; only the reticle is head-locked.
-- **5. Rendering: next.**
+- **5. Rendering: decided** → `docs/rendering.md` (D47–D55). Thin Metal/GLES renderers, panels redrawn only on change, Cardboard SDK at ~1.3× eye resolution (direct panel distortion as upgrade), pre-blurred skybox glass, thermal step-down that never drops frame rate. **v1 is skybox-only; passthrough comes later.**
+- **6. Sensors and interaction: next.**
 
 ## Next steps, in order
 

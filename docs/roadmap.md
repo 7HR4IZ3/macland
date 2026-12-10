@@ -42,7 +42,8 @@ Each spike is small, throwaway, and answers one question.
 
 ## Phase 5: spatial
 
-- ARKit 6DoF, room anchors, passthrough blend
+- ARKit 6DoF, room anchors
+- Passthrough blend (deferred from v1, D54)
 - Hand pinch
 - Spatial mode: toolbars as ornaments, menu bar as gaze menu, split panels
 - First per-app adapters
