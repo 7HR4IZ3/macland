@@ -19,7 +19,7 @@ swift build
 swift test
 ```
 
-The first build downloads `swift-protobuf` and its bundled `protoc`. To use your own: `PROTOC_PATH=$(which protoc) swift build`.
+Needs `protoc`: `brew install protobuf`, then `PROTOC_PATH=$(which protoc) swift build` (the swift-protobuf plugin also looks on your `PATH`).
 
 `Sources/MLProtocol/Proto` is a symlink to the repo's `proto/` folder, because the swift-protobuf plugin needs the schemas inside the target. If your setup doesn't follow the symlink, replace it with a copy: `rm Sources/MLProtocol/Proto && cp -R ../proto Sources/MLProtocol/Proto` (and don't commit the copy).
 

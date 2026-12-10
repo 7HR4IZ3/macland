@@ -10,7 +10,7 @@ let package = Package(
         .library(name: "MLHostCore", targets: ["MLHostCore"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/apple/swift-protobuf", from: "2.0.0"),
+        .package(url: "https://github.com/apple/swift-protobuf", from: "1.43.0"),
     ],
     targets: [
         // Generated protocol types (ML-prefixed) + framing and lane scheduler.

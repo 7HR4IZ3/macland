@@ -114,5 +114,5 @@ AX integration tests run locally (D82): CI machines can't be granted Accessibili
 | Compose Multiplatform | 1.13.0 |
 | Wire | 7.2.2 |
 | kotlinx-coroutines | 1.11.0 |
-| swift-protobuf | 2.x |
+| swift-protobuf | 1.43+ (needs `protoc`, e.g. Homebrew) |
 | Swift tools | 5.9 (macOS 14+) |

@@ -38,6 +38,10 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install protoc
+        run: |
+          brew install protobuf
+          echo "PROTOC_PATH=$(brew --prefix)/bin/protoc" >> "$GITHUB_ENV"
       - name: Host package
         working-directory: host
         run: |
