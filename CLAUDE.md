@@ -40,7 +40,8 @@ Shared Kotlin owns all logic (protocol, scene graph, window manager, dwell/input
 The owner is going through the system part by part, in this order, deciding each one: 1. data model, 2. capture, 3. sync and action channels, 4. scene and layout, 5. rendering, 6. sensors and interaction, 7. action router, 8. cross-cutting (pairing, security, performance targets, testing). Decisions go in `docs/decisions.md` and each part gets its own doc.
 
 - **1. Data model: decided** → `docs/data-model.md` (D7–D19). Light and low-bandwidth: flat node table, field-level patches on a ~30 Hz tick, per-window level of detail, protobuf, fonts and colours in v1 via session style tables.
-- **2. Capture: next.**
+- **2. Capture: decided** → `docs/capture.md` (D20–D27). Window list from the window server, AX only for full-detail windows, per-app queues with short timeouts, notifications + after-action checks + slow background check, two-step stable IDs, low-res pixel stream for colours and patches.
+- **3. Sync and action channels: next.**
 
 ## Next steps, in order
 

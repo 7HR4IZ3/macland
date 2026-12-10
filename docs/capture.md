@@ -1,0 +1,96 @@
+# Capture
+
+The Mac side of semantic streaming: watching apps, reading their accessibility trees, keeping element IDs stable, diffing, and capturing pixels where structure is missing. Produces the snapshots and patches defined in [data-model.md](data-model.md).
+
+Status: **decided** (see [decisions.md](decisions.md), D20–D27). The numbers marked *tune* get set from `ax-explorer bench` / `watch` measurements.
+
+```
+window server ──► window list (summary level, every window)
+                         │ client subscribes a window at full detail
+                         ▼
+ per-app queue ─► initial read ─► node cache ─► diff ─► patch ops ─► ~30 Hz tick ─► sync channel
+       ▲                              ▲
+       │                              └── keyed ID matching
+       ├── AX notifications ─► re-read subtree
+       ├── after-action checks (≈50 / 150 / 500 ms)
+       └── background check (≈1 Hz, tune)
+
+ low-res capture stream (full-detail windows) ─► colour sampling + pixel patches
+```
+
+## 1. What gets read, by detail level (D20)
+
+| Level | Source | Cost |
+| --- | --- | --- |
+| `summary` (every window) | Window server (ScreenCaptureKit shareable content / CGWindowList): title, bounds, owning app, icon | Almost free; no AX calls |
+| `full` (panels in view) | AX tree + text styles + pixel sampling | The expensive part |
+
+- **No AX calls for windows that aren't subscribed at full detail.**
+- App launches and quits come from NSWorkspace notifications; window open/close/move from the window list (and AX window notifications for full-detail apps).
+
+## 2. Threading and timeouts (D21)
+
+- **One serial queue per app.** AX calls are synchronous IPC into the target app; a frozen app stalls only its own queue.
+- **Live messaging timeout ≈ 250 ms per call** (*tune*). The explorer's 2 s default is for measurement only.
+- **Stale apps:** an app that keeps timing out is marked stale; its windows fall back to pixel mode until reads succeed again.
+- **Priority:** focused window → gazed panel → other visible panels. A per-tick read budget stops one huge window from starving the rest.
+
+## 3. Staying current (D22)
+
+1. **Initial read:** batched attribute reads (`AXUIElementCopyMultipleAttributeValues`) of visible elements only.
+2. **Notifications:** per-app `AXObserver` for value changed, created, destroyed, focus changed, layout changed, title changed, selected children/rows changed, row count changed, window created/moved/resized, menu opened/closed. Each one re-reads **only the affected element's subtree**, to a bounded depth.
+3. **After-action checks:** apps often skip notifications. After the user acts on an element, re-read its container at roughly **50, 150 and 500 ms** (*tune*), when a missed update would be most noticeable.
+4. **Background check:** a slow re-read of the focused window at **≈ 1 Hz** (*tune* from `watch` results), diffed like any other read.
+
+## 4. Stable IDs (D23)
+
+Each element reference returned by the AX API is matched in two steps:
+
+1. **Same reference:** a `CFHash`/`CFEqual` map of every live `AXUIElementRef` seen this session returns its existing ID.
+2. **Keyed match:** some apps (notably web content) return a fresh reference for the same element on every read. If the parent ID, kind, identifier or label, and sibling position all match a cached node, it keeps that node's ID (like React's keyed reconciliation).
+
+Anything unmatched gets a new ID. IDs are never reused within a session (D8).
+
+## 5. Diffing (D24)
+
+- **Fields:** compare each re-read node with its cached copy; emit `update` with only the changed fields.
+- **Children:** compare child ID lists; emit `insert`, `remove` and `move`. A longest-increasing-subsequence pass keeps moves minimal.
+- **Text areas:** compare old and new value, emit `text_edit` (offset, delete count, insert) instead of the whole text (D13).
+- Ops go into the ~30 Hz tick, except changes caused by the user's own action, which flush immediately (D11).
+
+## 6. Pruning and virtualization (implements D10)
+
+- **Collapse** wrapper groups with no label, no actions and exactly one child; the child takes their place.
+- **Skip** elements with zero size or no visible area within the window.
+- **Lists, tables, outlines:** read only visible rows (`AXVisibleRows` / `AXVisibleChildren`) plus a margin; report `total_rows`. The client requests ranges as it scrolls.
+
+## 7. Pixels (D25)
+
+- **One low-resolution ScreenCaptureKit stream per full-detail window** at about **1–2 fps** (*tune*). It serves:
+  - colour sampling for non-text fills (D16), on layout change;
+  - **pixel patches** for regions with no structure (large childless groups, images, canvases).
+- Patches are content-hashed and encoded as **JPEG** (photos, canvases) or **PNG** (icons, flat UI), then sent on the low-priority stream (D13).
+- Live content (video, games) moves to a video channel: see the channels part.
+- **Whole-window pixel mode** is the fallback for stale apps and apps without a usable tree.
+
+## 8. Enablement flags (D26)
+
+- **Electron apps:** set `AXManualAccessibility` automatically. Detect them by an `Electron Framework.framework` inside the app bundle.
+- **Chromium browsers:** `AXEnhancedUserInterface` can disturb window animations and window managers, so it's an **opt-in setting per app**.
+- **Everything else without a usable tree:** pixel mode.
+
+## 9. Privacy (D27)
+
+- **Excluded apps list**, with password managers and banking apps excluded by default. Excluded windows show as a placeholder panel.
+- **Secure text fields are never read** (and the AX API doesn't expose their values anyway).
+- **A visible indicator on the Mac** (menu bar) whenever anything is being streamed, with one-click pause.
+
+## Tuning checklist (from spike S1)
+
+| Setting | Starting value | Measure with |
+| --- | --- | --- |
+| Live AX timeout | 250 ms | `bench` timeouts column, slow apps |
+| After-action checks | 50 / 150 / 500 ms | `watch` while clicking, which notifications fire |
+| Background check rate | 1 Hz | `watch`: apps whose notifications never fire |
+| Pixel stream rate | 1–2 fps | later, on the host |
+| Initial read budget | aim < 100 ms per typical window | `bench` cold/warm read times, `--visible-only` |

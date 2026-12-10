@@ -31,6 +31,19 @@ Goal: light, fast, low bandwidth.
 | D18 | **Faithful and Spatial colour modes** per window, both with automatic contrast correction and a minimum text size. |
 | D19 | **Styles load after structure**, only for full-detail panels, cached until text changes. `ax-explorer --styles` measures the cost. |
 
+### Capture ([capture.md](capture.md)), decided 2026-12-10
+
+| # | Decision |
+| --- | --- |
+| D20 | **Window list from the window server** for every window (summary level); **AX reads only for full-detail windows.** |
+| D21 | **One serial queue per app**, live AX timeout ≈ 250 ms (tune); apps that keep timing out go stale and fall back to pixels; read priority focused → gazed → visible. |
+| D22 | **Updates from AX notifications** (subtree re-reads), plus **after-action checks** (≈ 50 / 150 / 500 ms) and a **slow background check** (≈ 1 Hz, tune). |
+| D23 | **Two-step ID matching:** same `AXUIElementRef` first, then keyed match (parent, kind, identifier/label, sibling position). |
+| D24 | **Field-level diffs**, child-list diffs with a minimal-move (LIS) pass, text edits for text areas. |
+| D25 | **One low-res capture stream per full-detail window** (≈ 1–2 fps) for colour sampling and content-hashed pixel patches (JPEG/PNG). |
+| D26 | **Electron enabled automatically** (`AXManualAccessibility`), **Chromium opt-in** (`AXEnhancedUserInterface`), pixels for the rest. |
+| D27 | **Excluded-apps list** (password managers and banking by default), secure fields never read, **streaming indicator** with pause on the Mac. |
+
 ## Proposed (not yet confirmed)
 
 | # | Proposal | Why |
