@@ -24,6 +24,7 @@ The result: crisp text even on low-resolution phones, tiny bandwidth, gaze targe
 | [Rendering](docs/rendering.md) | Frame pipeline, text sharpness, glass, thermals |
 | [Interaction](docs/interaction.md) | Gaze and dwell, dock tools, physical buttons, Mac headset input mode |
 | [Action router](docs/action-router.md) | Turning phone actions into real effects on the Mac |
+| [Cross-cutting](docs/cross-cutting.md) | Pairing, security, performance targets, testing, platforms |
 | [Semantic streaming](docs/semantic-streaming.md) | Rebuilding Mac UI from the accessibility tree, in detail |
 | [Roadmap](docs/roadmap.md) | De-risking spikes, phases, exit criteria, risks |
 | [Decisions](docs/decisions.md) | What's decided, what's proposed, open questions |
@@ -49,4 +50,4 @@ docs/         design docs
 
 ## License
 
-Open source. License not chosen yet (see [Decisions](docs/decisions.md)).
+Apache-2.0 (see [Decisions](docs/decisions.md), D83). A `LICENSE` file will be added with the first code.

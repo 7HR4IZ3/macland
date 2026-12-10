@@ -124,22 +124,33 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 | D77 | **Safety:** ~20 actions/s per app, excluded apps, keystrokes only for secure fields, second check on destructive labels. |
 | D78 | *Later:* drag between apps. |
 
+### Cross-cutting ([cross-cutting.md](cross-cutting.md)), decided 2026-12-10
+
+| # | Decision |
+| --- | --- |
+| D79 | **QR pairing** with pinned host certificate, one-time secret (~2 min) and hardware-backed device keys; mutual key checks afterwards; revoke from the Mac; 6-digit code fallback. |
+| D80 | **Security and privacy:** local network only, streamed content displayed only, no telemetry, on-device speech. |
+| D81 | **Performance targets** table in cross-cutting.md is the v1 acceptance criteria. |
+| D82 | **Testing:** mock host and client, JVM unit tests, golden protocol fixtures + decoder fuzzing, SwiftUI test app run locally, screenshot tests, device thermal soak, desktop simulator. |
+| D83 | **Confirms P1, P2, P6, P7:** iOS first, Swift host, **Apache-2.0**, notarized releases + Homebrew / TestFlight / APKs. |
+| D84 | **Minimums iOS 17, Android 10 (API 29), macOS 14**; names MACLand / MACLand Host; v1 Mac-linked plus phone basics (standalone scope under discussion). |
+
 ## Proposed (not yet confirmed)
 
 | # | Proposal | Why |
 | --- | --- | --- |
-| P1 | iOS client first, Android after the shared core proves out | Test device is an iPhone 11 |
-| P2 | Mac host in Swift | ScreenCaptureKit, AX API, CGEvent, VideoToolbox have no Kotlin equivalent |
+| P1 | ~~iOS client first~~ → decided, see D83 | |
+| P2 | ~~Mac host in Swift~~ → decided, see D83 | |
 | P3 | ~~Protocol in protobuf~~ → decided, see D14 | |
 | P4 | ~~WebSocket transport first~~ → replaced by D28 (TLS over TCP with own framing) | |
 | P5 | ~~Faithful mode before spatial mode~~ → decided, see D43 | |
-| P6 | Apache-2.0 license | Matches the Cardboard SDK; permissive for contributors |
-| P7 | Host distributed outside the App Store (notarized GitHub releases + Homebrew cask) | Needs non-sandboxed access to other apps |
+| P6 | ~~Apache-2.0 license~~ → decided, see D83 | |
+| P7 | ~~Host outside the App Store~~ → decided, see D83 | |
 
 ## Open questions
 
-- License choice (P6)?
-- Minimum iOS / Android versions?
-- Should standalone (no Mac) mode ship in v1, or linked mode only?
-- Which viewer(s) to treat as reference hardware?
-- Name for the host app vs. the client app?
+- ~~License choice~~ → Apache-2.0 (D83)
+- ~~Minimum iOS / Android versions~~ → iOS 17, Android 10, macOS 14 (D84)
+- Standalone (no Mac) mode: scope under discussion (D84)
+- Which viewer(s) to treat as reference hardware? (prefer a head strap and a camera cutout)
+- ~~Names~~ → MACLand / MACLand Host (D84)

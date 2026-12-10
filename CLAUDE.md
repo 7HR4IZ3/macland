@@ -18,7 +18,7 @@ Full design: `docs/vision.md`, `docs/architecture.md`, `docs/semantic-streaming.
 - **Semantic streaming** from the AX tree, not just window video.
 - **Open source**, public repo `7HR4IZ3/macland`.
 
-Everything listed as "Proposed" in `docs/decisions.md` is a suggestion, not confirmed (Swift host, Apache-2.0, etc.). Protobuf and the transport are now decided (D14, D28).
+All earlier proposals (Swift host, Apache-2.0, protobuf, transport, iOS first, distribution) are now decided; see `docs/decisions.md`.
 
 ## Architecture in one paragraph
 
@@ -46,7 +46,8 @@ The owner is going through the system part by part, in this order, deciding each
 - **5. Rendering: decided** → `docs/rendering.md` (D47–D55). Thin Metal/GLES renderers, panels redrawn only on change, Cardboard SDK at ~1.3× eye resolution (direct panel distortion as upgrade), pre-blurred skybox glass, thermal step-down that never drops frame rate. **v1 is skybox-only; passthrough comes later.**
 - **6. Sensors and interaction: decided** → `docs/interaction.md` (D56–D69). **Gaze + dwell is the primary input**; no Cardboard viewer button. Built-in actions (double-dwell to open, edge scroll, grab bars) plus dock tools (Select, Scroll, Move, Menu, Keyboard, Pause, More). Optional clickers/volume keys; **volume up+down = recenter**. **Headset input mode:** the Mac host locks the mouse and the Mac trackpad/keyboard control the headset. Pinch, voice and head gestures later.
 - **7. Action router: decided** → `docs/action-router.md` (D70–D78). Resolve via ID map (`target_gone` rather than guess), AX actions first with synthesized events as last resort on visible elements only, minimal Mac focus changes, per-app queues, immediate acks, window frames saved to disk and restored, rate limits and destructive-action checks.
-- **8. Cross-cutting: next** (pairing, security, performance targets, testing, plus the remaining proposals and open questions in decisions.md).
+- **8. Cross-cutting: decided** → `docs/cross-cutting.md` (D79–D84). QR pairing with pinned certs and hardware keys, local-network-only security, performance targets as acceptance criteria, testing strategy (mock host/client, desktop simulator), Apache-2.0, iOS 17 / Android 10 / macOS 14 minimums.
+- **Now discussing: standalone mode** (phone without a Mac). Then: rewrite `docs/roadmap.md` around all decisions and start the hands-on spikes.
 
 ## Next steps, in order
 
