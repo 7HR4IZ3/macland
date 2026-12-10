@@ -126,7 +126,8 @@ const ICON = {
   play: 'M8 5l11 7-11 7z', back: 'M15 6l-6 6 6 6', fwd: 'M9 6l6 6-6 6', prev: 'M6 6v12M18 6l-9 6 9 6z', next: 'M18 6v12M6 6l9 6-9 6z',
   del: 'M9 5h11v14H9l-6-7zM13 10l4 4M17 10l-4 4', ret: 'M19 6v6H6M10 8l-4 4 4 4', kbdown: 'M5 4h14v9H5zM8 8h8M9 17l3 3 3-3',
   wifi: 'M4 10a11 11 0 0 1 16 0M7.5 13.5a6 6 0 0 1 9 0M12 17.5h.01', bt: 'M7 7l10 10-5 4V3l5 4L7 17', bell: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 20.5h4',
-  wave: 'M3 12h4l2-5 4 10 2-5h6', search: 'M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13M20 20l-4.8-4.8'
+  wave: 'M3 12h4l2-5 4 10 2-5h6', ibeam: 'M9 4h6M9 20h6M12 4v16', up: 'M12 18V6M7 11l5-5 5 5', down: 'M12 6v12M7 13l5 5 5-5',
+  copy: 'M8 8h11v11H8zM5 16V5h11', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', search: 'M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13M20 20l-4.8-4.8'
 };
 const P2 = {}; for (const k in ICON) P2[k] = new Path2D(ICON[k]);
 function icon(x, name, cx, cy, col, size = 24, fill = false) {
@@ -575,6 +576,23 @@ const toast = new Panel({ w: 280, h: 60, layer: user, pitch: 21 * deg, dist: 1.0
     text(x, 'Flight times', 62, 28, 18, '#fff', 600); text(x, 'Friday itinerary attached', 62, 48, 14, 'rgba(255,255,255,.6)');
   } });
 
+// ---------- Context menu (Menu tool, D62): opens beside what you dwelled on ----------
+const CTX = [['open', 'Open', 'fwd'], ['copy', 'Copy', 'copy'], ['share', 'Share', 'share'], ['del', 'Delete', 'trash']];
+const ctxMenu = new Panel({ w: 240, h: 16 + CTX.length * 58, dist: 1.12, order: 11, vis: 0, target: 0, dwell: 600,
+  regions: () => CTX.map(([id], i) => ({ id, x: 8, y: 8 + i * 58, w: 224, h: 54, dwell: id === 'del' ? 1200 : 0, act: () => showCtx(false) })),   // destructive = longer dwell (D60)
+  draw(x, p) {
+    glass(x, p.w, p.h, 30, .84);
+    CTX.forEach(([id, label, ic], i) => {
+      const y = 8 + i * 58, col = id === 'del' ? '#FF8A7A' : '#fff';
+      if (isHover(p, id)) pill(x, 8, y, 224, 54, 27, id === 'del' ? 'rgba(255,138,122,.18)' : HOV);
+      icon(x, ic, 38, y + 27, col, 20); text(x, label, 64, y + 34, 19, col, 500);
+    });
+  } });
+function showCtx(on, point) {
+  if (on) { const v = world.worldToLocal(point.clone()); ctxMenu.yaw = Math.atan2(-v.x, -v.z) - 9 * deg; ctxMenu.pitch = Math.asin(v.y / v.length()); ctxMenu.place(); st.ctxT = 0; }
+  ctxMenu.show(on); st.ctx = on;
+}
+
 // ---------- Reticle: head-locked, readable on any background (D58) ----------
 const ret = new THREE.Group(); scene.add(ret);
 const mat = (c, o = 1) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthTest: false, depthWrite: false });
@@ -584,6 +602,25 @@ const dotHalo = new THREE.Mesh(new THREE.CircleGeometry(.0046, 24), mat(0x08102A
 const dot = new THREE.Mesh(new THREE.CircleGeometry(.0028, 24), mat(0xffffff));
 const prog = new THREE.Mesh(new THREE.RingGeometry(.0104, .0136, 48, 1, 0, .001), mat(0xffffff));
 ret.add(halo, baseRing, dotHalo, dot, prog); ret.children.forEach((m, i) => m.renderOrder = 20 + i);
+// Mode glyph inside the ring: replaces the dot so you always know what a dwell will do (D62)
+const glyphCache = {};
+function glyphTex(name, col) {
+  const k = name + col; if (glyphCache[k]) return glyphCache[k];
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+  x.translate(14, 14); x.scale(100 / 24, 100 / 24); x.lineCap = x.lineJoin = 'round';
+  x.strokeStyle = 'rgba(8,16,42,.7)'; x.lineWidth = 4.8; x.stroke(P2[name]);
+  x.strokeStyle = col; x.lineWidth = 2.3; x.stroke(P2[name]);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return (glyphCache[k] = t);
+}
+const glyph = new THREE.Mesh(new THREE.PlaneGeometry(.0205, .0205), new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false }));
+glyph.renderOrder = 26; glyph.visible = false; ret.add(glyph);
+let glyphKey = '';
+function setGlyph(name, col = '#ffffff') {
+  const k = name ? name + col : '';
+  if (k === glyphKey) return; glyphKey = k;
+  glyph.visible = !!name; dot.visible = dotHalo.visible = !name;
+  if (name) { glyph.material.map = glyphTex(name, col); glyph.material.needsUpdate = true; }
+}
 let lastP = -1;
 function setProgress(v) {
   if (Math.abs(v - lastP) < .004) return; lastP = v; prog.geometry.dispose();
@@ -594,7 +631,7 @@ function setProgress(v) {
 let yaw = 0, pitch = 0, roll = 0, moving = null, dw = { key: null, t: 0, fired: false, lost: 0 };
 function pickTool(t) {
   if (t === 'keys') { showKb(!st.kb); return; }
-  if (t === 'menu' || t === 'more') { st.flash = { p: dock, id: t, t: .3 }; return; }
+  if (t === 'more') { st.flash = { p: dock, id: t, t: .3 }; return; }
   if (st.tool === t && t !== 'select') { if (t === 'pause' || st.sticky) { st.tool = 'select'; st.sticky = false; } else st.sticky = true; return; }
   st.sticky = false; st.tool = t;
 }
@@ -603,7 +640,9 @@ const fwdDir = () => new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaterni
 function startResize(w) { const c = w.g.getWorldPosition(new THREE.Vector3()).normalize(); moving = { w, kind: 'resize', a0: Math.max(4 * deg, c.angleTo(fwdDir())), s0: w.scaleT, still: 0, last: [yaw, pitch] }; }
 function fire(hit) {
   const { p, r } = hit;
+  if (st.ctx && p !== ctxMenu) showCtx(false);
   if (p.win && p === p.win.content && st.tool === 'move') { startMove(p.win); if (!st.sticky) st.tool = 'select'; return; }
+  if (p.win && p === p.win.content && st.tool === 'menu') { showCtx(true, hit.point); if (!st.sticky) st.tool = 'select'; return; }
   r?.act?.();
 }
 const ray = new THREE.Raycaster(), center = new THREE.Vector2(0, 0);
@@ -620,6 +659,7 @@ function frame(dt, now) {
   }
   for (const w of Object.values(wins)) w.update(dt);
   dock.pitch += (dock.pitchT - dock.pitch) * ease(dt, 8); dock.place();
+  if (st.ctx) { st.ctxT = gazed(ctxMenu) ? 0 : st.ctxT + dt; if (st.ctxT > 4) showCtx(false); }
   if (now > 3 && !st.toastShown) { st.toastShown = true; toast.show(true); }
   if (now > 12 && toast.target && !gazed(toast)) toast.show(false);
   // lazy follow of the user layer: eases round after a sustained turn, frozen while gazed
@@ -644,7 +684,7 @@ function frame(dt, now) {
     for (const xs of ray.intersectObjects(vis.map(p => p.mesh), false)) {
       const p = xs.object.userData.p, r = p.at(xs.uv);
       if (!r && p.passThrough) continue;
-      hit = { p, r }; point = xs.point; hoverUV = xs.uv; break;
+      hit = { p, r, point: xs.point }; point = xs.point; hoverUV = xs.uv; break;
     }
     const prev = hover; hover = hit;
     if (prev?.p !== hover?.p || prev?.r?.id !== hover?.r?.id) {
@@ -659,22 +699,35 @@ function frame(dt, now) {
     }
     const control = hit && (hit.p.dock || hit.p === cc);
     const blocked = !control && (st.tool === 'pause' || G.mode === 1 || (st.tool === 'scroll' && hit && hit.p.win && hit.p === hit.p.win.content));
-    const target = hit && !blocked && (hit.r || (st.tool === 'move' && hit.p.win && hit.p === hit.p.win.content));
+    const target = hit && !blocked && (hit.r || ((st.tool === 'move' || st.tool === 'menu') && hit.p.win && hit.p === hit.p.win.content));
     const key = target ? hit.p.uid + ':' + (hit.r?.id || 'panel') : null;
     if (key !== dw.key) {
       if (!key && dw.key && dw.lost < .15) dw.lost += dt;
       else dw = { key, t: 0, fired: false, lost: 0, h: hit };
     } else { dw.lost = 0; dw.h = hit; }
-    if (dw.key && !dw.fired) { dw.t += dt * 1000; if (dw.t >= dw.h.p.dwellMs()) { dw.fired = true; fire(dw.h); redrawAll(); } }
-    setProgress(dw.key && !dw.fired && dw.h ? Math.min(1, dw.t / dw.h.p.dwellMs()) : 0);
+    const need = dw.h ? (dw.h.r && dw.h.r.dwell) || dw.h.p.dwellMs() : 1;
+    if (dw.key && !dw.fired) { dw.t += dt * 1000; if (dw.t >= need) { dw.fired = true; fire(dw.h); redrawAll(); } }
+    setProgress(dw.key && !dw.fired && dw.h ? Math.min(1, dw.t / need) : 0);
   }
   for (const p of panels) if (p.win && p === p.win.content && p.win.app.tick && p.win.state === 'open' && p.win.app.tick(dt)) p.redraw();
   if (st.flash) { st.flash.t -= dt; if (st.flash.t <= 0) { const p = st.flash.p; st.flash = null; p.redraw(); } }
   // reticle sits on the surface it hits, constant angular size
   const dir = fwdDir(), pos = point ? point.clone().addScaledVector(dir, -.01) : dir.clone().multiplyScalar(2);
   ret.position.copy(pos); ret.quaternion.copy(camera.quaternion);
-  ret.scale.setScalar(pos.length() * (hit && hit.r ? 1.12 : 1));
-  const col = st.tool === 'pause' ? 0xF4C77A : 0xffffff; dot.material.color.setHex(col); prog.material.color.setHex(col);
+  const onUI = hit && (hit.p.dock || hit.p === cc || hit.p === kb || hit.p === launcher || hit.p === ctxMenu || hit.p === toast);
+  const onContent = hit && hit.p.win && hit.p === hit.p.win.content, rid = hit && hit.r && hit.r.id;
+  let g = null, gc = '#ffffff';
+  if (moving) { g = moving.kind === 'move' ? 'move' : 'resize'; gc = '#9CC2FF'; }
+  else if (st.tool === 'pause' && !(hit && (hit.p.dock || hit.p === cc))) { g = 'pause'; gc = '#F4C77A'; }
+  else if (hit && hit.p.win && rid === 'bar') g = 'move';
+  else if (hit && hit.p.win && rid === 'resize') g = 'resize';
+  else if (rid === 'field') g = 'ibeam';
+  else if (!onUI && st.tool === 'scroll') { g = 'scroll'; if (onContent && hit.p.win.app.scroll) { const v = 1 - hoverUV.y; g = v < .3 ? 'up' : v > .75 ? 'down' : 'scroll'; } }
+  else if (!onUI && st.tool === 'move') g = 'move';
+  else if (!onUI && st.tool === 'menu') g = 'menu';
+  setGlyph(g, gc);
+  ret.scale.setScalar(pos.length() * (g ? 1.45 : hit && hit.r ? 1.12 : 1));
+  const col = parseInt(gc.slice(1), 16); prog.material.color.setHex(col); dot.material.color.setHex(0xffffff);
   dot.material.opacity = hit || moving ? 1 : .65;
 }
 
@@ -693,7 +746,7 @@ addEventListener('keydown', e => {
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) { keysDown.add(e.key); e.preventDefault(); hideHint(); }
   if (e.key === 'r' || e.key === 'R') recenter();
   if (e.key === 's' || e.key === 'S') toggleStereo();
-  if (e.key === 'Escape') { showLauncher(false); showCC(false); if (st.kb) showKb(false); }
+  if (e.key === 'Escape') { showCtx(false); showLauncher(false); showCC(false); if (st.kb) showKb(false); }
   if (e.key === ' ' && hover && hover.r) { e.preventDefault(); fire(hover); redrawAll(); dw.fired = true; }   // physical click (D63)
 });
 addEventListener('keyup', e => keysDown.delete(e.key));
@@ -754,7 +807,7 @@ function step(dt, now) {
 }
 function loop(t) { if (!running) return; const dt = Math.min(.05, (t - t0) / 1000); t0 = t; step(dt, (t - start) / 1000); requestAnimationFrame(loop); }
 // Test hook: lets an automated check pose the camera and step frames
-window.__ml = { look(y, p) { yaw = y * deg; pitch = p * deg; }, stop() { running = false; }, step(n = 1, dt = 1 / 30) { for (let i = 0; i < n; i++) { this.t = (this.t || 3.5) + dt; step(dt, this.t); } }, showLauncher, showKb, showCC, openApp };
+window.__ml = { look(y, p) { yaw = y * deg; pitch = p * deg; }, stop() { running = false; }, step(n = 1, dt = 1 / 30) { for (let i = 0; i < n; i++) { this.t = (this.t || 3.5) + dt; step(dt, this.t); } }, showLauncher, showKb, showCC, openApp, tool(t) { pickTool(t); } };
 document.fonts.ready.then(() => { redrawAll(); document.getElementById('load').remove(); requestAnimationFrame(loop); });
 }
 </script>

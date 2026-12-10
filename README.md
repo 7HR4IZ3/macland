@@ -2,7 +2,7 @@
 
 A visionOS-inspired spatial OS for phones in Cardboard-style VR viewers, with your Mac as the host.
 
-> **Status:** design complete (decisions D1–D116), project skeleton builds in CI; spikes next. Try the [3D UI preview](https://claude.ai/artifact/8TRdqWmLp6MB7rc5wtCC74) ([source](design/preview/index.html)). See the [roadmap](docs/roadmap.md) for v1 scope.
+> **Status:** design complete (decisions D1–D117), project skeleton builds in CI; spikes next. Try the [3D UI preview](https://claude.ai/artifact/8TRdqWmLp6MB7rc5wtCC74) ([source](design/preview/index.html)). See the [roadmap](docs/roadmap.md) for v1 scope.
 
 ## The idea
 

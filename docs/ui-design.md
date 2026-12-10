@@ -1,6 +1,6 @@
 # UI design: visual style and shell
 
-Status: **decided** (D105–D116, 2026-12-10). Applies the decisions in [scene-layout.md](scene-layout.md) and [interaction.md](interaction.md) to what the user actually sees.
+Status: **decided** (D105–D117, 2026-12-10). Applies the decisions in [scene-layout.md](scene-layout.md) and [interaction.md](interaction.md) to what the user actually sees.
 
 Two working references:
 
@@ -23,6 +23,24 @@ Two working references:
 
 - **Hover never turns a control solid white.** The gazed control brightens to a translucent highlight (`rgba(255,255,255,0.14–0.32)`) and the reticle grows ~12%. Solid white is reserved for the *active* state (current dock tool, selected segment).
 - **The reticle carries a dark halo** (navy, ~50%) behind its white ring and dot, so the dwell ring stays readable on any background, including white controls and bright skies. In Pause it turns amber.
+
+## Reticle shows the mode (D117)
+
+The dot in the centre of the reticle is replaced by a glyph whenever a dwell would do something other than a plain press, so you always know what will happen:
+
+| Glyph | When |
+| --- | --- |
+| Dot | Select tool, normal targets |
+| Four-way arrows | Move tool, or looking at a window's move bar; **blue while you're holding a window** |
+| Diagonal arrows | Looking at a resize button; blue while resizing |
+| I-beam | Looking at a text field |
+| Up/down arrow (or both) | Scroll tool: up or down in a scroll area's edge zones, both elsewhere |
+| Menu | Menu tool |
+| Pause bars, amber | Pause is on (the dwell ring turns amber too) |
+
+- The reticle grows ~45% while a glyph shows, so it stays readable at ~10 px/degree; every glyph has the same dark outline as the ring.
+- Over the dock and Control Center the plain dot comes back, because those always work.
+- **Context menu (Menu tool):** dwell on anything in a window and a glass menu opens beside it (Open, Copy, Share, Delete; on a Mac app, the element's real AX menu). Destructive items need a longer dwell (~1.2 s, D60). It closes after ~4 s if you don't look at it, or when you dwell anything else.
 
 ## Window controls (D108)
 

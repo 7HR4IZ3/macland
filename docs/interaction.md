@@ -84,7 +84,7 @@ The dock (user layer, ~30° below the horizon) has a tool strip on the left and 
 | **⋯ More** | **Lens** (2× magnifier where you dwell next, replaces dwell-hold in D46), **Back** (Escape: closes menus and sheets), **Recenter**, **Double-click** (for apps that need a real one) |
 
 - **One-shot / sticky:** dwell a tool once → one action, then back to Select. Dwell it again (or the 🔒 chip) → sticky.
-- **Feedback:** the reticle changes shape per tool (dot, scroll arrows, hand, menu, magnifier, pause bars); the active tool is highlighted in the dock; a label shows briefly beside the reticle on change.
+- **Feedback:** the reticle changes shape per tool and target (dot, move arrows, resize arrows, I-beam, scroll direction, menu, magnifier, amber pause bars; see D117 in [ui-design.md](ui-design.md)); the active tool is highlighted in the dock; a label shows briefly beside the reticle on change.
 - **Escape hatches:** dwell Select any time; non-Select tools **time out after ~10 s** unused.
 
 ## Physical buttons (D63, D69)

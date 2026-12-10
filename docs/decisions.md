@@ -188,6 +188,7 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 | D114 | **Gaze keyboard layout:** preview + three predictions, 64×56 px keys; windows rise ~10° and the dock drops while it's open. |
 | D115 | **Notifications:** top-centre capsule, fades after ~10 s unless gazed; dwell opens. |
 | D116 | **Environments in v1:** night lake (default), dusk, day; Cinema dims the environment to ~30%. |
+| D117 | **Reticle shows the mode:** glyph in place of the dot (move, resize, I-beam, scroll direction, menu, amber pause); blue while holding; plain dot over the dock. Menu tool opens a glass context menu beside the target. |
 
 ## Proposed (not yet confirmed)
 
