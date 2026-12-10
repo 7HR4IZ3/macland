@@ -21,9 +21,9 @@ A spatial operating system for a phone in a Cardboard viewer that works on its o
 | --- | --- | --- |
 | Head-gaze reticle | Head pose from the Cardboard SDK (3DoF) or ARKit/ARCore (6DoF) | Always available |
 | Dwell | Ring fills while the reticle rests on a target | Adaptive dwell time: shorter on large targets, longer on destructive actions. Reticle snaps to the nearest element. |
-| Viewer button | Screen tap from the Cardboard trigger | Acts as "click" |
+| Physical click (optional) | Bluetooth clicker/gamepad, volume keys | No Cardboard viewer button (D63); volume up+down = recenter (D69) |
 | Pinch | Rear-camera hand pose (Vision on iOS, MediaPipe on Android) | Pinch = select, pinch-drag = scroll or move panels. Needs a viewer with a camera cutout. |
-| Mac keyboard and trackpad | Host forwards local input to the focused panel | Solves text entry: you're sitting at the Mac anyway |
+| Mac keyboard and trackpad | **Headset input mode** (D67): the host locks the Mac cursor; the trackpad drives a cursor across panels, typing goes natively to the focused Mac app | Solves text entry: you're sitting at the Mac anyway |
 | Voice | Speech framework / Android SpeechRecognizer | "Press Send", "open Safari", "move this left". Labels come straight from the accessibility tree. |
 | Head gestures | Nod / shake detection | Confirm / cancel |
 | Bluetooth | GameController framework, BT keyboards | Optional |

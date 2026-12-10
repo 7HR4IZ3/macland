@@ -49,7 +49,7 @@ Goal: light, fast, low bandwidth.
 | # | Decision |
 | --- | --- |
 | D28 | **TLS 1.3 over TCP with our own length-prefixed framing.** Native sockets per platform (Network.framework on iOS and Mac, Java sockets on Android); framing, chunking and scheduling in shared Kotlin. Replaces proposal P4. |
-| D29 | **Six priority lanes** (actions, acks, control, patches, snapshots, blobs); large messages split into ≤ 16 KB interleaved chunks. |
+| D29 | **Six priority lanes** (actions, acks and local input, control, patches, snapshots, blobs); large messages split into ≤ 16 KB interleaved chunks. Lane 1 also carries headset input mode events (D67). |
 | D30 | **Host holds and merges a window's patches while its snapshot is in flight;** client acks the latest revision per window. |
 | D31 | **Latest state wins under backpressure:** lower tick rate for lagging windows, off-screen blobs dropped. |
 | D32 | **Instant actions:** local prediction, acks, reconciliation with rollback (~500 ms), typing rebased on incoming edits, `target_gone` instead of acting on a different element. |
@@ -64,14 +64,14 @@ Goal: light, fast, low bandwidth.
 | --- | --- |
 | D37 | **Layout in degrees and metres:** body text ≥ ~1.3°, targets ≥ ~3°, panels at ~1.3 m, modals 0.2 m closer (validate on device). |
 | D38 | **The host resizes Mac windows to a panel budget** (~600 pt wide at readable scale) so apps reflow natively; restored on disconnect; opt-out per app. |
-| D39 | **Focus lens** (2×) for dense content and pixel regions, via dwell-hold or pinch. |
+| D39 | **Focus lens** (2×) for dense content and pixel regions (opened from the Lens tool or pinch-spread, see D62). |
 | D40 | **Two kinds of space:** a **world layer** (app windows, native app panels, launcher) that stays put, and a **user layer** (dock, pop-up keyboard, notifications, control center) that follows the user with **lazy follow** (position follows, heading eases after ~25–30° / 0.5 s, height fixed to the horizon, frozen while gazed). Only the reticle and dwell ring are rigidly head-locked. |
 | D41 | **World layer placement:** cylinder around the user in 3DoF; room anchors with saved layouts in 6DoF. |
 | D42 | **Window manager** with separate gaze focus and Mac focus; layouts remembered per room and app. |
 | D43 | **Spatial rules engine** with per-app adapters; **faithful mode first** (confirms P5). |
 | D44 | **Gaze hover lift**; depth only for meaning. |
 | D45 | **4–6 full-detail panels** on the iPhone 11; texture resolution follows apparent size. |
-| D46 | **Focus lens opens** on ~1 s dwell-hold or pinch-spread; closes when you look away. |
+| D46 | **Focus lens opens** from the dock's Lens tool or pinch-spread *(amended by D62; originally a 1 s dwell-hold)*; closes when you look away. |
 
 ### Rendering ([rendering.md](rendering.md)), decided 2026-12-10
 
@@ -86,6 +86,29 @@ Goal: light, fast, low bandwidth.
 | D53 | **v1 environments: simple skyboxes** with a floor hint. |
 | D54 | **Passthrough deferred to a later phase** (mono at infinity, optional, paused first when hot). |
 | D55 | **Debug overlay** toggled from control center. |
+
+### Sensors and interaction ([interaction.md](interaction.md)), decided 2026-12-10
+
+v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
+
+| # | Decision |
+| --- | --- |
+| D56 | **One input state machine in shared Kotlin**: every input normalized into hover, select, context, scroll, drag, text and system events. |
+| D57 | **3DoF by default** (Cardboard head tracker); **6DoF opt-in** (ARKit/ARCore). |
+| D58 | **One Euro smoothing**; the reticle sits on the surface it hits. |
+| D59 | **Snapping within ~1.5°** with hysteresis; nothing snaps on plain text. |
+| D60 | **Dwell is the primary input:** interactive elements only, adaptive timing (~500 ms dock, ~600–800 ms content, ~1.2 s + confirm destructive), grace period, cooldown; modes Dwell / Click / Both. |
+| D61 | **Built-in actions:** double-dwell to open, edge-zone scrolling, grab bars, corner resize, slider adjust mode. |
+| D62 | **Dock tools:** Select, Scroll (joystick), Move, Menu, Keyboard, Pause, and More (Lens, Back, Recenter, Double-click); one-shot or sticky; per-tool reticle; 10 s timeout. |
+| D63 | **No Cardboard viewer button.** Optional physical click: Bluetooth clicker/gamepad (both), volume keys (Android; iOS only while the camera runs). |
+| D64 | *Later:* hand pinch (opt-in). |
+| D65 | *Later:* push-to-talk voice commands using AX labels. |
+| D66 | **Text input:** Mac keyboard (native via Mac focus) → dictation → gaze keyboard with predictions; Dasher later. |
+| D67 | **Headset input mode on the Mac:** the host locks and hides the cursor and captures mouse/trackpad with an event tap; a cursor moves across panels in the headset (click = select, right-click = menu, two-finger scroll, click-drag = move, pinch = lens); dwell suspended while it's in use; typing passes through to the focused Mac app; ⌃⌥ shortcuts for VR actions; exit by hotkey or holding Esc 1 s. |
+| D68 | *Later:* nod/shake in confirmation dialogs only. |
+| D69 | **Volume up + down together = recenter** (detected on release, ~150 ms window); single press = click. On iOS only while the camera runs; otherwise ⌃⌥R, the dock, or a gamepad. |
+
+**Amended by this part:** D46 (the focus lens opens from the Lens tool or pinch-spread, not a 1 s dwell-hold); D40 (control center opens by looking up; no viewer-button long-press).
 
 ## Proposed (not yet confirmed)
 

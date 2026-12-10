@@ -31,7 +31,7 @@ Ktor's TLS configuration is built on JVM trust-manager classes and its docs list
 | Lane | Priority | Direction | Contents |
 | --- | --- | --- | --- |
 | 0 | highest | phone → Mac | **Actions:** press, set value, increment/decrement, focus, scroll, show menu, text input |
-| 1 | | Mac → phone | **Acks:** action results |
+| 1 | | Mac → phone | **Acks and local input:** action results, plus mouse/trackpad/shortcut events from headset input mode (D67; pointer deltas merged per frame) |
 | 2 | | both | **Control:** hello/resume, window subscriptions (detail level), window list, ping/pong |
 | 3 | | Mac → phone | **Patches:** tick patches, style/font table additions |
 | 4 | | Mac → phone | **Snapshots:** chunked, deflate-compressed |

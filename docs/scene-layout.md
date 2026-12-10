@@ -14,7 +14,7 @@ So Mac windows can't be shown 1:1. Three tools combine (D38–D39, D42):
 
 1. **Resize the real Mac window** (the AX API can set `AXSize`) to a panel budget of ~600 pt wide at readable scale, so **the app reflows itself natively**. Original sizes are restored on disconnect; opt-out per app.
 2. **Split into panels** in spatial mode: sidebars and inspectors become their own panels.
-3. **Focus lens:** dwell-hold or pinch magnifies dense or pixel areas 2×.
+3. **Focus lens:** the dock's Lens tool (or pinch) magnifies dense or pixel areas 2×.
 
 ## Units and comfort numbers (D37)
 
@@ -49,7 +49,7 @@ Why not lock these rigidly to the head: the reticle is head-locked, so a head-lo
 | Dock | Strip ~30° below the horizon, centred on your heading |
 | Pop-up keyboard | Appears ~20–25° below eye level in front of you when a text field gets focus; dismissed when focus leaves |
 | Notifications | Top-left of your heading (~20° up, ~20° left), shown briefly, then moved to the notification list |
-| Control center | ~35° above the horizon (look up), or long-press the viewer button |
+| Control center | ~35° above the horizon (look up) |
 
 ## Scene structure
 
@@ -109,4 +109,4 @@ Declarative rules over the component tree:
 
 ## Focus lens (D46)
 
-- Dwell-hold (~1 s on the same spot) or pinch-spread opens a 2× lens over dense content or pixel regions; looking away closes it.
+- The **Lens tool** in the dock (or pinch-spread, when pinch is on) opens a 2× lens over dense content or pixel regions; looking away closes it. (Amended by D62: a 1 s dwell-hold would clash with dwell-to-press.)

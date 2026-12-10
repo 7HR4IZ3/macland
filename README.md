@@ -22,6 +22,7 @@ The result: crisp text even on low-resolution phones, tiny bandwidth, gaze targe
 | [Channels](docs/channels.md) | Transport, lanes, backpressure, instant actions, reconnect |
 | [Scene and layout](docs/scene-layout.md) | Legibility, world vs user layer, window manager, spatial rules |
 | [Rendering](docs/rendering.md) | Frame pipeline, text sharpness, glass, thermals |
+| [Interaction](docs/interaction.md) | Gaze and dwell, dock tools, physical buttons, Mac headset input mode |
 | [Semantic streaming](docs/semantic-streaming.md) | Rebuilding Mac UI from the accessibility tree, in detail |
 | [Roadmap](docs/roadmap.md) | De-risking spikes, phases, exit criteria, risks |
 | [Decisions](docs/decisions.md) | What's decided, what's proposed, open questions |

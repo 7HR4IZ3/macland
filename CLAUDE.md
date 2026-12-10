@@ -6,7 +6,7 @@ Read this first. It's the hand-off from the planning session that created this r
 
 An open-source, visionOS-inspired spatial OS for phones in Cardboard-style VR viewers, with a Mac as the host.
 
-- **Client (phone in a viewer):** head-gaze reticle, dwell-to-select, viewer-button click, rear-camera pinch, passthrough, room-anchored panels. iOS first, Android after.
+- **Client (phone in a viewer):** head-gaze reticle and dwell-to-select as the primary input, dock tools, optional clickers/volume keys, and a Mac "headset input mode" (Mac trackpad and keyboard drive the headset). Panels in a world layer, dock/keyboard/notifications in a follow-you user layer. Skybox environments in v1; passthrough and hand pinch later. iOS first, Android after.
 - **Host (Mac):** reads each app's **macOS accessibility (AX) tree** (the same structure VoiceOver and computer-use agents use) and streams it as structured UI. The client **rebuilds every window as native spatial UI** and sends interactions back as AX actions. Pixels (ScreenCaptureKit) are only a fallback for regions with no structure. This "semantic streaming" idea is the project's core differentiator: sharp text on low-res phones, tiny bandwidth, gaze that snaps to real controls, Mac apps re-laid-out for space.
 
 Full design: `docs/vision.md`, `docs/architecture.md`, `docs/semantic-streaming.md`, `docs/roadmap.md`, `docs/decisions.md`.
@@ -44,7 +44,8 @@ The owner is going through the system part by part, in this order, deciding each
 - **3. Sync and action channels: decided** → `docs/channels.md` (D28–D36). TLS over TCP with own framing (native sockets, shared Kotlin framing), six priority lanes with 16 KB chunks, latest-state-wins backpressure, instant actions with prediction and rollback, resume tokens, pinned certificates, WebRTC for video later.
 - **4. Scene and layout: decided** → `docs/scene-layout.md` (D37–D46). Legibility drives layout (~10 px/degree on iPhone 11): host resizes Mac windows so apps reflow, spatial split, focus lens. **Two kinds of space:** world layer (windows, launcher) stays put; user layer (dock, keyboard, notifications, control center) follows the user with lazy follow; only the reticle is head-locked.
 - **5. Rendering: decided** → `docs/rendering.md` (D47–D55). Thin Metal/GLES renderers, panels redrawn only on change, Cardboard SDK at ~1.3× eye resolution (direct panel distortion as upgrade), pre-blurred skybox glass, thermal step-down that never drops frame rate. **v1 is skybox-only; passthrough comes later.**
-- **6. Sensors and interaction: next.**
+- **6. Sensors and interaction: decided** → `docs/interaction.md` (D56–D69). **Gaze + dwell is the primary input**; no Cardboard viewer button. Built-in actions (double-dwell to open, edge scroll, grab bars) plus dock tools (Select, Scroll, Move, Menu, Keyboard, Pause, More). Optional clickers/volume keys; **volume up+down = recenter**. **Headset input mode:** the Mac host locks the mouse and the Mac trackpad/keyboard control the headset. Pinch, voice and head gestures later.
+- **7. Action router: next.**
 
 ## Next steps, in order
 
