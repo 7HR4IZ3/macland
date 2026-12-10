@@ -17,3 +17,6 @@ local.properties
 
 # Spike output (may contain personal content)
 ax-dumps/
+
+# Python
+__pycache__/

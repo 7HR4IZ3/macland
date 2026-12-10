@@ -1,0 +1,14 @@
+{
+    "invocations": [
+        {
+            "protoFiles": [
+                "macland/v1/node.proto",
+                "macland/v1/window.proto",
+                "macland/v1/session.proto",
+                "macland/v1/action.proto",
+                "macland/v1/lanes.proto"
+            ],
+            "visibility": "public"
+        }
+    ]
+}

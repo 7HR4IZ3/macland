@@ -15,8 +15,9 @@ Design: [docs/protocol.md](../docs/protocol.md), [docs/data-model.md](../docs/da
 ## Code generation
 
 - **Kotlin (clients):** [Wire](https://square.github.io/wire/) Gradle plugin in the shared KMP module.
-- **Swift (host):** [swift-protobuf](https://github.com/apple/swift-protobuf) (`protoc --swift_out`). The `swift_prefix` option gives types an `ML` prefix (`MLNode`, `MLPatch`, …).
-- **Quick syntax check** (any machine with Python):
+- **Swift (host):** the [swift-protobuf](https://github.com/apple/swift-protobuf) SwiftPM build plugin, configured by `swift-protobuf-config.json` in this folder (linked into `host/Sources/MLProtocol/Proto`). The `swift_prefix` option gives types an `ML` prefix (`MLNode`, `MLPatch`, …).
+- **Check schemas and golden fixtures** (any machine with Python): `python tools/proto-check/check.py`
+- **Quick syntax check:**
 
   ```sh
   pip install grpcio-tools

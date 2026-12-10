@@ -1,0 +1,22 @@
+{
+  "node_button": {
+    "type": "macland.v1.Node",
+    "bytes": 27
+  },
+  "patch_toggle": {
+    "type": "macland.v1.PatchLane",
+    "bytes": 18
+  },
+  "action_press": {
+    "type": "macland.v1.ActionLane",
+    "bytes": 14
+  },
+  "control_hello": {
+    "type": "macland.v1.ControlLane",
+    "bytes": 39
+  },
+  "snapshot_small": {
+    "type": "macland.v1.SnapshotLane",
+    "bytes": 86
+  }
+}

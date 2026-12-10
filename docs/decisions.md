@@ -159,6 +159,19 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 | D95 | **Message set** per lane, including `HostState` for error screens and `Patch.acked_seqs` for exact reconciliation. |
 | D96 | **Versioning:** `major.minor`, minor only adds, host supports current + previous major, features by capability, explicit "update needed" screens, golden fixtures in CI. |
 
+### Code structure ([code-structure.md](code-structure.md)), decided 2026-12-10
+
+| # | Decision |
+| --- | --- |
+| D97 | **Monorepo layout:** `proto/`, `fixtures/`, `client/` (Gradle KMP), `host/` (Swift package + app), `tools/`, `docs/`. |
+| D98 | **Two Kotlin modules:** `shared-core` (no Compose; packages protocol, session, model, scene, input, platform) and `shared-ui` (Compose; exports the single iOS framework). |
+| D99 | **Native services behind Kotlin interfaces** implemented in Swift / Android Kotlin and passed in at startup; `expect`/`actual` only for tiny utilities. |
+| D100 | **Native code owns the frame loop;** shared logic on one thread; a read-only scene list handed to the renderer. |
+| D101 | **Host = Swift package + Xcode app project;** serial queues for AX calls, actors only at non-blocking edges. |
+| D102 | **Code generated at build time** (Wire; swift-protobuf SwiftPM plugin), never committed. |
+| D103 | **Namespace `dev.macland`** for packages and bundle IDs; Swift protocol types prefixed `ML`. |
+| D104 | **CI jobs:** proto, shared (Linux); host, ios (macOS). AX integration tests local. |
+
 ## Proposed (not yet confirmed)
 
 | # | Proposal | Why |

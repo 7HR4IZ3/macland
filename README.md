@@ -20,6 +20,7 @@ The result: crisp text even on low-resolution phones, tiny bandwidth, gaze targe
 | [Data model](docs/data-model.md) | Node table, patches, styles, encoding: light and low-bandwidth |
 | [Capture](docs/capture.md) | Reading Mac apps: queues, notifications, stable IDs, diffing, pixels |
 | [Protocol](docs/protocol.md) | Kinds, flags, actions, messages per lane, versioning ([schemas](proto/README.md)) |
+| [Code structure](docs/code-structure.md) | Repo layout, modules, native boundary, threading, codegen, CI |
 | [Channels](docs/channels.md) | Transport, lanes, backpressure, instant actions, reconnect |
 | [Scene and layout](docs/scene-layout.md) | Legibility, world vs user layer, window manager, spatial rules |
 | [Rendering](docs/rendering.md) | Frame pipeline, text sharpness, glass, thermals |
@@ -41,18 +42,18 @@ MACLand can't run other installed phone apps inside the headset, on iOS or Andro
 - MacBook Air M1 (host and dev machine)
 - Any Cardboard-style viewer, ideally with a cutout for the rear camera
 
-## Planned repo layout
+## Repo layout
 
 ```
 proto/        protobuf schemas (single source of truth for host and clients)
-shared/       Kotlin Multiplatform core: protocol, scene, window manager, input, pairing
-shared-ui/    Compose Multiplatform: flat screens + component renderer for streamed UI
-ios/          Swift: Metal renderer, ARKit, Vision, Cardboard SDK glue
-android/      Kotlin: OpenGL ES renderer, ARCore, MediaPipe, Cardboard SDK glue
-mac-host/     Swift: menu-bar app; accessibility reader, ScreenCaptureKit, action router
-tools/        spikes and dev tools (e.g. the AX explorer)
+fixtures/     golden protocol messages, scrubbed AX dumps
+client/       Gradle KMP: shared-core, shared-ui, desktop-sim, mock-host, ios/, android/
+host/         Swift package + menu bar app (MACLand Host)
+tools/        ax-explorer (spike S1), proto-check
 docs/         design docs
 ```
+
+See [client/README.md](client/README.md) and [host/README.md](host/README.md) to build.
 
 ## License
 

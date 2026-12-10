@@ -36,7 +36,7 @@ Small and throwaway; each answers one question. Results update the docs and deci
 - Framing, chunking and the lane scheduler in Kotlin and Swift (D28–D29), with golden fixtures and decoder fuzzing (D82)
 - **Mock host** replaying S1 dumps (D82)
 - **Desktop simulator** skeleton: shared scene + input state machine in a JVM window (D82)
-- `LICENSE` (Apache-2.0, D83)
+- ~~`LICENSE` (Apache-2.0, D83)~~ done, with the code skeleton (D97–D104) and golden fixtures v1.0
 
 **Exit:** the desktop simulator shows panels from a recorded dump.
 
