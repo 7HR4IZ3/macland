@@ -63,6 +63,7 @@ Anything unmatched gets a new ID. IDs are never reused within a session (D8).
 - **Collapse** wrapper groups with no label, no actions and exactly one child; the child takes their place.
 - **Skip** elements with zero size or no visible area within the window.
 - **Lists, tables, outlines:** read only visible rows (`AXVisibleRows` / `AXVisibleChildren`) plus a margin; report `total_rows`. The client requests ranges as it scrolls.
+- **Web areas (Safari, Electron):** these have no visible-rows attribute. Query the `AXWebArea` with `AXUIElementsForSearchPredicate` and `AXVisibleOnly` instead (S1: 514 of 8,957 elements, ≈ 250 ms with batched reads vs 3.8 s for a full walk). Read text styles there through text markers (`AXAttributedStringForTextMarkerRange`), not character ranges.
 
 ## 7. Pixels (D25)
 
@@ -75,7 +76,7 @@ Anything unmatched gets a new ID. IDs are never reused within a session (D8).
 
 ## 8. Enablement flags (D26)
 
-- **Electron apps:** set `AXManualAccessibility` automatically. Detect them by an `Electron Framework.framework` inside the app bundle.
+- **Electron apps:** set `AXManualAccessibility` automatically. Detect them by an `Electron Framework.framework` inside the app bundle. S1 confirmed it's required (Slack: 12-element shell without it, 484 elements with it) and that the tree appears **asynchronously**, within ~3 s: set it when the app launches, not when a window is first subscribed.
 - **Chromium browsers:** `AXEnhancedUserInterface` can disturb window animations and window managers, so it's an **opt-in setting per app**.
 - **Everything else without a usable tree:** pixel mode.
 
@@ -89,8 +90,8 @@ Anything unmatched gets a new ID. IDs are never reused within a session (D8).
 
 | Setting | Starting value | Measure with | S1 result (2026-12-10, see [semantic-streaming.md](semantic-streaming.md#app-coverage)) |
 | --- | --- | --- | --- |
-| Live AX timeout | 250 ms | `bench` timeouts column, slow apps | No timeouts from responsive apps. A hung Disk Utility blocked a whole read at the 2 s tool default: keep it short. |
-| After-action checks | 50 / 150 / 500 ms | `watch` while clicking, which notifications fire | Not yet measured with clicks. |
-| Background check rate | 1 Hz | `watch`: apps whose notifications never fire | Needed: Finder sent no created/destroyed/row-count events for file adds and removes; Activity Monitor sends only `AXValueChanged`; idle Electron sent none. |
+| Live AX timeout | 250 ms | `bench` timeouts column, slow apps | No timeouts from responsive apps. A hung Disk Utility blocked a whole read at the 2 s tool default: keep it short. **Actions need longer:** setting `AXSelectedRows` in Notes took up to 260 ms to return, which 250 ms would cut off. Use ≈ 250 ms for reads and ≈ 1 s for actions. |
+| After-action checks | 50 / 150 / 500 ms | `watch` while clicking, which notifications fire | Partly measured. Notes applies a row selection synchronously (the call returns after 58–260 ms with the editor already updated), so add a **0 ms check, right after the action returns**. Keep 150 / 500 ms for asynchronous apps (not yet measured: web navigation, Electron). |
+| Background check rate | 1 Hz | `watch`: apps whose notifications never fire | Needed: Finder sent no created/destroyed/row-count events for file adds and removes; Activity Monitor sends only `AXValueChanged`; idle Electron sent none; **Notes sent none at all**, even app activation, so for Notes the background check is the only change signal. |
 | Pixel stream rate | 1–2 fps | later, on the host | n/a |
-| Initial read budget | aim < 100 ms per typical window | `bench` cold/warm read times, `--visible-only` | Warm 90–135 ms for 100–400 elements (≈ 0.4–1 ms per element); cold 2–4× slower. `--visible-only` cut Activity Monitor from 2.1 s to 138 ms. |
+| Initial read budget | aim < 100 ms per typical window | `bench` cold/warm read times, `--visible-only` | Warm 90–135 ms for 100–400 elements (≈ 0.4–1 ms per element); cold 2–4× slower. `--visible-only` cut Activity Monitor from 2.1 s to 138 ms and Notes from 3.5 s to 99 ms; web areas need the search predicate (Safari 3.8 s → ≈ 250 ms). Batched reads are ≈ 3.5× cheaper per element than one call per attribute. |
