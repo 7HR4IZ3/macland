@@ -33,6 +33,7 @@ Shared Kotlin owns all logic (protocol, scene graph, window manager, dwell/input
 ## Current status
 
 - `docs/`: design docs, done.
+- `proto/`: v1 wire protocol schemas (compile-checked; no generated code yet).
 - `tools/ax-explorer/`: Swift CLI for spike S1 (`list`, `dump`, `bench`, `watch`; `--styles` measures the cost of reading fonts and colours). **Written but never compiled.** It was authored in a Linux sandbox with no macOS SDK, so expect possible compile errors on the first `swift build`. Fix them minimally and keep behaviour as documented in its README.
 
 ## Design discussion (complete)
@@ -48,7 +49,16 @@ The owner is going through the system part by part, in this order, deciding each
 - **7. Action router: decided** → `docs/action-router.md` (D70–D78). Resolve via ID map (`target_gone` rather than guess), AX actions first with synthesized events as last resort on visible elements only, minimal Mac focus changes, per-app queues, immediate acks, window frames saved to disk and restored, rate limits and destructive-action checks.
 - **8. Cross-cutting: decided** → `docs/cross-cutting.md` (D79–D84). QR pairing with pinned certs and hardware keys, local-network-only security, performance targets as acceptance criteria, testing strategy (mock host/client, desktop simulator), Apache-2.0, iOS 17 / Android 10 / macOS 14 minimums.
 - **Standalone mode: decided** → `docs/standalone.md` (D85–D90). One OS with window sources (Mac, built-in apps, web); **v1 = Mac-linked + Home + Cinema**; semantic browser and Files in v1.x.
-- **Design complete.** `docs/roadmap.md` is rewritten around all decisions: v1 scope, spikes S1–S5, phases 1–6, after-v1. Work now moves to the spikes.
+- **Design complete.** `docs/roadmap.md` is rewritten around all decisions: v1 scope, spikes S1–S5, phases 1–6, after-v1.
+
+## Detail design (in progress)
+
+Smaller design areas, decided just before the phase that needs them:
+
+- **Protocol details and versioning: decided** → `docs/protocol.md` + real schemas in `proto/macland/v1/*.proto` (D91–D96). They compile with protoc; measured sizes match the estimates.
+- **Code structure** (KMP modules, shared/native interfaces, Swift host layout): next.
+- Before Phases 3–4: visual design system, first-run setup, error states (driven by `HostState`), gaze keyboard details.
+- Later: Mac multi-display/Spaces/full-screen, audio, accessibility and languages, contributor setup.
 
 ## Next steps, in order
 

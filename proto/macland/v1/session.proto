@@ -1,0 +1,121 @@
+// MACLand protocol v1: session, versioning, host state, keep-alive.
+// Design: docs/channels.md, docs/protocol.md (D95–D96).
+
+syntax = "proto3";
+
+package macland.v1;
+
+option java_package = "dev.macland.proto.v1";
+option swift_prefix = "ML";
+
+// Protocol version: major.minor. Minor versions only add fields, kinds and
+// messages; a major version is breaking. The host supports the current and
+// the previous major (D96). Current: 1.0.
+message ProtocolVersion {
+  uint32 major = 1;
+  uint32 minor = 2;
+}
+
+// Optional features, used only when both sides list them (D96).
+enum Capability {
+  CAPABILITY_UNSPECIFIED = 0;
+  CAPABILITY_STYLES = 1;          // fonts, styles, colours (D15–D19)
+  CAPABILITY_PIXEL_PATCHES = 2;   // D25
+  CAPABILITY_IMAGE_JPEG = 3;
+  CAPABILITY_IMAGE_PNG = 4;
+  CAPABILITY_TEXT_EDITS = 5;      // D13
+  CAPABILITY_INPUT_MODE = 6;      // headset input mode (D67)
+  CAPABILITY_VIDEO = 7;           // WebRTC path (D36), later
+}
+
+message WindowRev {
+  uint32 window_id = 1;
+  uint32 rev = 2;
+}
+
+message Hello {                    // phone → Mac
+  ProtocolVersion protocol = 1;
+  string app_version = 2;
+  string device_id = 3;
+  repeated Capability capabilities = 4;
+  uint32 max_texture_size = 5;
+  float pixels_per_degree = 6;
+  string locale = 7;
+  bytes resume_token = 8;          // empty for a new session (D33)
+  repeated WindowRev revs = 9;
+}
+
+enum SessionStart {
+  SESSION_START_UNSPECIFIED = 0;
+  SESSION_START_NEW = 1;           // tables reset, snapshots follow
+  SESSION_START_RESUMED = 2;       // recent patches replayed (D33)
+}
+
+enum UpdateNeeded {
+  UPDATE_NEEDED_NONE = 0;
+  UPDATE_NEEDED_CLIENT = 1;        // "Update MACLand"
+  UPDATE_NEEDED_HOST = 2;          // "Update MACLand Host"
+}
+
+enum Appearance {
+  APPEARANCE_UNSPECIFIED = 0;
+  APPEARANCE_LIGHT = 1;
+  APPEARANCE_DARK = 2;
+}
+
+message Welcome {                  // Mac → phone
+  ProtocolVersion protocol = 1;    // chosen version
+  string host_version = 2;
+  bytes session_id = 3;
+  SessionStart start = 4;
+  repeated Capability capabilities = 5;
+  fixed32 accent_color = 6;        // RGBA
+  Appearance appearance = 7;
+  uint64 host_time_us = 8;
+  bytes resume_token = 9;          // for the next reconnect
+  UpdateNeeded update_needed = 10; // set instead of a session when versions don't overlap
+}
+
+enum GoodbyeReason {
+  GOODBYE_REASON_UNSPECIFIED = 0;
+  GOODBYE_REASON_QUIT = 1;
+  GOODBYE_REASON_UPDATE_NEEDED = 2;
+  GOODBYE_REASON_UNPAIRED = 3;
+  GOODBYE_REASON_HOST_PAUSED = 4;
+}
+
+message Goodbye {
+  GoodbyeReason reason = 1;
+  string detail = 2;
+}
+
+// Host conditions the client shows as states or error screens.
+enum HostCondition {
+  HOST_CONDITION_UNSPECIFIED = 0;
+  HOST_CONDITION_OK = 1;
+  HOST_CONDITION_NEEDS_ACCESSIBILITY = 2;
+  HOST_CONDITION_NEEDS_SCREEN_RECORDING = 3;
+  HOST_CONDITION_NEEDS_INPUT_MONITORING = 4;
+  HOST_CONDITION_MAC_LOCKED = 5;
+  HOST_CONDITION_MAC_ASLEEP = 6;
+  HOST_CONDITION_STREAMING_PAUSED = 7;   // D27 privacy pause
+  HOST_CONDITION_APP_NOT_RESPONDING = 8; // D21 stale app
+  HOST_CONDITION_WINDOW_EXCLUDED = 9;
+}
+
+message HostState {
+  HostCondition condition = 1;
+  uint32 window_id = 2;            // when the condition is per window
+  string bundle_id = 3;            // when the condition is per app
+}
+
+message Ping {
+  uint64 t0_client_us = 1;
+  repeated WindowRev revs = 2;     // latest applied revision per window (D30)
+}
+
+message Pong {
+  uint64 t0_client_us = 1;
+  uint64 t1_host_recv_us = 2;
+  uint64 t2_host_send_us = 3;
+}

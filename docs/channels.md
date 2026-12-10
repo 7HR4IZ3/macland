@@ -4,6 +4,8 @@ How host and client talk: tree patches and pixels to the phone, actions and text
 
 Status: **decided** (see [decisions.md](decisions.md), D28–D36). Supersedes proposal P4 (WebSocket first).
 
+Message definitions per lane: [protocol.md](protocol.md) and [`proto/`](../proto/README.md).
+
 ## 1. Transport (D28)
 
 **TLS 1.3 over TCP, with our own length-prefixed framing.**

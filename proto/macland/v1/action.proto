@@ -1,0 +1,155 @@
+// MACLand protocol v1: actions, acks and headset input mode.
+// Design: docs/channels.md (D32), docs/action-router.md, docs/interaction.md (D67).
+
+syntax = "proto3";
+
+package macland.v1;
+
+import "macland/v1/window.proto";
+
+option java_package = "dev.macland.proto.v1";
+option swift_prefix = "ML";
+
+enum ActionType {
+  ACTION_TYPE_UNSPECIFIED = 0;
+  ACTION_TYPE_PRESS = 1;
+  ACTION_TYPE_OPEN = 2;
+  ACTION_TYPE_SET_VALUE = 3;
+  ACTION_TYPE_FOCUS = 4;
+  ACTION_TYPE_SELECT = 5;
+  ACTION_TYPE_INCREMENT = 6;
+  ACTION_TYPE_DECREMENT = 7;
+  ACTION_TYPE_SHOW_MENU = 8;
+  ACTION_TYPE_CONFIRM = 9;
+  ACTION_TYPE_CANCEL = 10;
+  ACTION_TYPE_SCROLL = 11;
+  ACTION_TYPE_TYPE_TEXT = 12;
+  ACTION_TYPE_EDIT_TEXT = 13;
+  ACTION_TYPE_CLOSE_WINDOW = 14;
+  ACTION_TYPE_MINIMIZE_WINDOW = 15;
+  ACTION_TYPE_RAISE_WINDOW = 16;
+  ACTION_TYPE_CUSTOM = 17;         // arg.text = custom AX action name
+  ACTION_TYPE_POINTER = 18;        // pixel regions only: arg.pointer
+}
+
+message ScrollArg {
+  oneof by {
+    Delta points = 1;              // dx/dy in points
+    Fraction fraction = 2;         // absolute position 0–1
+  }
+}
+
+message Delta {
+  float dx = 1;
+  float dy = 2;
+}
+
+message Fraction {
+  float x = 1;
+  float y = 2;
+}
+
+enum PointerPhase {
+  POINTER_PHASE_UNSPECIFIED = 0;
+  POINTER_PHASE_CLICK = 1;
+  POINTER_PHASE_DOUBLE_CLICK = 2;
+  POINTER_PHASE_RIGHT_CLICK = 3;
+  POINTER_PHASE_DOWN = 4;
+  POINTER_PHASE_MOVE = 5;
+  POINTER_PHASE_UP = 6;
+}
+
+message PointerArg {               // window-relative points inside a pixel region
+  float x = 1;
+  float y = 2;
+  PointerPhase phase = 3;
+}
+
+message Action {                   // lane 0, phone → Mac
+  uint32 seq = 1;
+  uint32 window_id = 2;
+  uint32 node = 3;
+  uint32 rev = 4;                  // window revision the client saw
+  ActionType type = 5;
+  oneof arg {
+    string text = 6;
+    double number = 7;
+    bool on = 8;
+    ScrollArg scroll = 9;
+    TextEdit edit = 10;
+    PointerArg pointer = 11;
+  }
+  bool confirmed = 12;             // user confirmed a destructive action (D60, D77)
+}
+
+enum AckStatus {
+  ACK_STATUS_UNSPECIFIED = 0;
+  ACK_STATUS_OK = 1;
+  ACK_STATUS_BUSY = 2;             // AX timeout; client rolls back
+  ACK_STATUS_TARGET_GONE = 3;
+  ACK_STATUS_NEEDS_CONFIRM = 4;
+  ACK_STATUS_UNSUPPORTED = 5;      // no fallback left
+  ACK_STATUS_RATE_LIMITED = 6;
+  ACK_STATUS_EXCLUDED = 7;
+  ACK_STATUS_ERROR = 8;
+}
+
+message Ack {                      // lane 1, Mac → phone
+  uint32 seq = 1;
+  AckStatus status = 2;
+  string reason = 3;
+}
+
+// ---------- Headset input mode (lane 1, Mac → phone, D67) ----------
+
+message InputMode {
+  bool active = 1;
+}
+
+message PointerDelta {             // summed per frame
+  float dx = 1;
+  float dy = 2;
+}
+
+enum MouseButton {
+  MOUSE_BUTTON_UNSPECIFIED = 0;
+  MOUSE_BUTTON_PRIMARY = 1;
+  MOUSE_BUTTON_SECONDARY = 2;
+}
+
+message ButtonEvent {
+  MouseButton button = 1;
+  bool down = 2;
+  uint32 click_count = 3;
+}
+
+message ScrollDelta {
+  float dx = 1;
+  float dy = 2;
+  bool precise = 3;                // trackpad (pixel) vs wheel (line) deltas
+}
+
+enum GestureKind {
+  GESTURE_KIND_UNSPECIFIED = 0;
+  GESTURE_KIND_PINCH = 1;          // magnification
+}
+
+message Gesture {
+  GestureKind kind = 1;
+  float amount = 2;
+}
+
+enum Shortcut {
+  SHORTCUT_UNSPECIFIED = 0;
+  SHORTCUT_LAUNCHER = 1;           // ⌃⌥ Space
+  SHORTCUT_PREV_PANEL = 2;         // ⌃⌥ ←
+  SHORTCUT_NEXT_PANEL = 3;         // ⌃⌥ →
+  SHORTCUT_RECENTER = 4;           // ⌃⌥ R
+  SHORTCUT_PAUSE = 5;              // ⌃⌥ P
+  SHORTCUT_CLOSE_PANEL = 6;        // ⌃⌥ W
+  SHORTCUT_TOGGLE_INPUT_MODE = 7;  // ⌃⌥ M
+}
+
+message ShortcutEvent {
+  Shortcut shortcut = 1;
+}

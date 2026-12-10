@@ -19,6 +19,7 @@ The result: crisp text even on low-resolution phones, tiny bandwidth, gaze targe
 | [Architecture](docs/architecture.md) | Platform split, client renderer, host, transport, protocol |
 | [Data model](docs/data-model.md) | Node table, patches, styles, encoding: light and low-bandwidth |
 | [Capture](docs/capture.md) | Reading Mac apps: queues, notifications, stable IDs, diffing, pixels |
+| [Protocol](docs/protocol.md) | Kinds, flags, actions, messages per lane, versioning ([schemas](proto/README.md)) |
 | [Channels](docs/channels.md) | Transport, lanes, backpressure, instant actions, reconnect |
 | [Scene and layout](docs/scene-layout.md) | Legibility, world vs user layer, window manager, spatial rules |
 | [Rendering](docs/rendering.md) | Frame pipeline, text sharpness, glass, thermals |

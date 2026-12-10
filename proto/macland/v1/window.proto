@@ -1,0 +1,158 @@
+// MACLand protocol v1: windows, snapshots, patches, blobs.
+// Design: docs/data-model.md, docs/capture.md, docs/protocol.md.
+
+syntax = "proto3";
+
+package macland.v1;
+
+import "macland/v1/node.proto";
+
+option java_package = "dev.macland.proto.v1";
+option swift_prefix = "ML";
+
+// ---------- Window list (control lane) ----------
+
+enum WindowKind {
+  WINDOW_KIND_UNSPECIFIED = 0;  // normal
+  WINDOW_KIND_FLOATING = 1;
+  WINDOW_KIND_MODAL = 2;
+}
+
+message Rect {
+  sint32 x = 1;
+  sint32 y = 2;
+  uint32 w = 3;
+  uint32 h = 4;
+}
+
+// window_id = the Mac's CGWindowID (D94).
+message WindowInfo {
+  uint32 window_id = 1;
+  string bundle_id = 2;
+  string app_name = 3;
+  string title = 4;
+  Rect bounds = 5;            // Mac screen points
+  bytes icon_hash = 6;
+  WindowKind kind = 7;
+  bool minimized = 8;
+  bool excluded = 9;          // D27: shown as a placeholder
+  int32 pid = 10;
+}
+
+message WindowList {
+  repeated WindowInfo windows = 1;
+}
+
+message WindowDelta {
+  repeated WindowInfo added_or_changed = 1;
+  repeated uint32 removed = 2;
+}
+
+// ---------- Subscriptions (control lane) ----------
+
+enum Detail {
+  DETAIL_OFF = 0;
+  DETAIL_SUMMARY = 1;
+  DETAIL_FULL = 2;
+}
+
+message Subscribe {
+  uint32 window_id = 1;
+  Detail detail = 2;
+  float pixels_per_point = 3;   // resolution for pixel patches at the panel's apparent size
+}
+
+message RowRange {               // D10 virtualization
+  uint32 window_id = 1;
+  uint32 node = 2;
+  uint32 first = 3;
+  uint32 count = 4;
+}
+
+message TextRange {              // D13 lazy text
+  uint32 window_id = 1;
+  uint32 node = 2;
+  uint32 offset = 3;             // UTF-16 code units
+  uint32 length = 4;
+}
+
+message Resync {
+  uint32 window_id = 1;
+}
+
+// ---------- Snapshots (lane 4) and patches (lane 3) ----------
+
+message Snapshot {
+  uint32 window_id = 1;
+  uint32 rev = 2;
+  repeated Node nodes = 3;       // tree pre-order with child_count (D7)
+  repeated Font fonts = 4;       // table entries not yet sent this session
+  repeated Style styles = 5;
+}
+
+message Insert {
+  Node node = 1;
+  uint32 parent = 2;
+  uint32 index = 3;
+}
+
+message Move {
+  uint32 id = 1;
+  uint32 parent = 2;
+  uint32 index = 3;
+}
+
+message TextEdit {               // D13; offsets in UTF-16 code units
+  uint32 offset = 1;
+  uint32 delete_count = 2;
+  string insert = 3;
+}
+
+message NodeTextEdit {
+  uint32 id = 1;
+  TextEdit edit = 2;
+}
+
+message Op {
+  oneof op {
+    Insert insert = 1;
+    uint32 remove = 2;           // node id; its subtree goes with it
+    Node update = 3;             // id + only the changed fields
+    Move move = 4;
+    NodeTextEdit text_edit = 5;
+  }
+}
+
+message Patch {                  // one tick, one window (D11)
+  uint32 window_id = 1;
+  uint32 base_rev = 2;
+  uint32 rev = 3;
+  repeated Op ops = 4;
+  repeated Font fonts = 5;
+  repeated Style styles = 6;
+  repeated uint32 acked_seqs = 7; // actions whose effects this patch contains (D32 reconciliation)
+}
+
+// ---------- Blobs (lane 5) ----------
+
+enum ImageFormat {
+  IMAGE_FORMAT_UNSPECIFIED = 0;
+  IMAGE_FORMAT_PNG = 1;
+  IMAGE_FORMAT_JPEG = 2;
+}
+
+message BlobRequest {
+  repeated bytes hashes = 1;
+}
+
+message BlobCancel {
+  repeated bytes hashes = 1;
+}
+
+message Blob {
+  bytes hash = 1;
+  ImageFormat format = 2;
+  uint32 width = 3;              // pixels
+  uint32 height = 4;
+  bytes data = 5;
+}

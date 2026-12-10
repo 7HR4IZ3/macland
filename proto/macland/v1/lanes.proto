@@ -1,0 +1,67 @@
+// MACLand protocol v1: one envelope per lane.
+// A frame's lane byte (docs/channels.md, D29) says which envelope its payload is.
+//
+//   lane 0  ActionLane    phone → Mac
+//   lane 1  FastLane      Mac → phone   (acks, headset input mode)
+//   lane 2  ControlLane   both
+//   lane 3  PatchLane     Mac → phone
+//   lane 4  SnapshotLane  Mac → phone   (chunked, deflate)
+//   lane 5  BlobLane      Mac → phone   (chunked)
+
+syntax = "proto3";
+
+package macland.v1;
+
+import "macland/v1/action.proto";
+import "macland/v1/session.proto";
+import "macland/v1/window.proto";
+
+option java_package = "dev.macland.proto.v1";
+option swift_prefix = "ML";
+
+message ActionLane {
+  Action action = 1;
+}
+
+message FastLane {
+  oneof msg {
+    Ack ack = 1;
+    InputMode input_mode = 2;
+    PointerDelta pointer = 3;
+    ButtonEvent button = 4;
+    ScrollDelta scroll = 5;
+    Gesture gesture = 6;
+    ShortcutEvent shortcut = 7;
+  }
+}
+
+message ControlLane {
+  oneof msg {
+    Hello hello = 1;
+    Welcome welcome = 2;
+    Goodbye goodbye = 3;
+    Ping ping = 4;
+    Pong pong = 5;
+    HostState host_state = 6;
+    WindowList window_list = 7;
+    WindowDelta window_delta = 8;
+    Subscribe subscribe = 9;
+    RowRange row_range = 10;
+    TextRange text_range = 11;
+    Resync resync = 12;
+    BlobRequest blob_request = 13;
+    BlobCancel blob_cancel = 14;
+  }
+}
+
+message PatchLane {
+  Patch patch = 1;
+}
+
+message SnapshotLane {
+  Snapshot snapshot = 1;
+}
+
+message BlobLane {
+  Blob blob = 1;
+}

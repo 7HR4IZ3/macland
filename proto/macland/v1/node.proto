@@ -1,0 +1,224 @@
+// MACLand protocol v1: the window model (nodes, styles).
+// Design: docs/data-model.md (D7–D19) and docs/protocol.md (D91–D96).
+// Rules: field numbers are never reused; removed fields are `reserved`.
+
+syntax = "proto3";
+
+package macland.v1;
+
+option java_package = "dev.macland.proto.v1";
+option swift_prefix = "ML";
+
+// Component kind (1 byte on the wire). Unknown values must be treated as
+// GROUP (if the node has children) or OPAQUE (if not). See D91.
+enum Kind {
+  KIND_UNSPECIFIED = 0;
+
+  // Structure
+  KIND_WINDOW = 1;
+  KIND_GROUP = 2;
+  KIND_SCROLL = 3;
+  KIND_SPLIT = 4;
+  KIND_TOOLBAR = 5;
+  KIND_MODAL = 6;        // variant: ModalVariant
+  KIND_WEB_AREA = 7;
+
+  // Text
+  KIND_TEXT = 10;        // variant: TextVariant; level = heading level
+  KIND_LINK = 11;
+  KIND_IMAGE = 12;
+
+  // Controls
+  KIND_BUTTON = 20;      // variant: ButtonVariant
+  KIND_TOGGLE = 21;
+  KIND_RADIO = 22;
+  KIND_POPUP = 23;       // pop-up button / picker
+  KIND_COMBO_BOX = 24;
+  KIND_SLIDER = 25;
+  KIND_STEPPER = 26;
+  KIND_PROGRESS = 27;
+  KIND_DISCLOSURE = 28;
+
+  // Input
+  KIND_TEXT_FIELD = 30;
+  KIND_TEXT_AREA = 31;
+  KIND_SECURE_FIELD = 32; // value is never sent
+
+  // Collections
+  KIND_LIST = 40;
+  KIND_TABLE = 41;
+  KIND_OUTLINE = 42;
+  KIND_ROW = 43;          // level = depth in an outline
+  KIND_CELL = 44;
+  KIND_COLUMN_HEADER = 45;
+
+  // Navigation
+  KIND_TABS = 50;
+  KIND_TAB = 51;
+  KIND_MENU_BAR = 52;
+  KIND_MENU = 53;
+  KIND_MENU_ITEM = 54;
+
+  // Fallback: no usable structure; rendered from pixel patches.
+  KIND_OPAQUE = 127;
+}
+
+enum ModalVariant {
+  MODAL_VARIANT_UNSPECIFIED = 0;
+  MODAL_VARIANT_SHEET = 1;
+  MODAL_VARIANT_DIALOG = 2;
+  MODAL_VARIANT_POPOVER = 3;
+  MODAL_VARIANT_ALERT = 4;
+}
+
+enum ButtonVariant {
+  BUTTON_VARIANT_UNSPECIFIED = 0;  // push
+  BUTTON_VARIANT_TOOLBAR = 1;
+  BUTTON_VARIANT_CLOSE = 2;
+  BUTTON_VARIANT_MINIMIZE = 3;
+  BUTTON_VARIANT_ZOOM = 4;
+  BUTTON_VARIANT_HELP = 5;
+}
+
+enum TextVariant {
+  TEXT_VARIANT_UNSPECIFIED = 0;  // body
+  TEXT_VARIANT_TITLE = 1;
+  TEXT_VARIANT_HEADING = 2;
+  TEXT_VARIANT_CAPTION = 3;
+}
+
+// Bit values for Node.flags (D92). Common flags use the lowest bits so the
+// varint stays at 1 byte (bits 0–6) or 2 bytes (bits 0–13).
+// The usual state is 0: hence DISABLED rather than ENABLED.
+enum NodeFlag {
+  NODE_FLAG_NONE = 0;
+  NODE_FLAG_DISABLED = 1;          // bit 0
+  NODE_FLAG_FOCUSED = 2;           // bit 1
+  NODE_FLAG_SELECTED = 4;          // bit 2
+  NODE_FLAG_CHECKED = 8;           // bit 3
+  NODE_FLAG_EXPANDED = 16;         // bit 4
+  NODE_FLAG_EDITABLE = 32;         // bit 5
+  NODE_FLAG_NEEDS_PIXELS = 64;     // bit 6
+  NODE_FLAG_MIXED = 128;           // bit 7
+  NODE_FLAG_EXPANDABLE = 256;      // bit 8
+  NODE_FLAG_BUSY = 512;            // bit 9
+  NODE_FLAG_SCROLL_X = 1024;       // bit 10
+  NODE_FLAG_SCROLL_Y = 2048;       // bit 11
+  NODE_FLAG_MODAL = 4096;          // bit 12
+  NODE_FLAG_HAS_POPUP = 8192;      // bit 13
+  NODE_FLAG_REQUIRED = 16384;      // bit 14
+  NODE_FLAG_INVALID = 32768;       // bit 15
+  NODE_FLAG_VISITED = 65536;       // bit 16
+  NODE_FLAG_DEFAULT_BUTTON = 131072;  // bit 17
+  NODE_FLAG_CANCEL_BUTTON = 262144;   // bit 18
+  NODE_FLAG_DESTRUCTIVE = 524288;     // bit 19: set by the host (D77); client asks to confirm (D60)
+  NODE_FLAG_MULTILINE = 1048576;      // bit 20
+  NODE_FLAG_SECURE = 2097152;         // bit 21
+}
+
+// Bit values for Node.actions (D93).
+enum NodeAction {
+  NODE_ACTION_NONE = 0;
+  NODE_ACTION_PRESS = 1;
+  NODE_ACTION_OPEN = 2;
+  NODE_ACTION_SET_VALUE = 4;
+  NODE_ACTION_FOCUS = 8;
+  NODE_ACTION_SELECT = 16;
+  NODE_ACTION_INCREMENT = 32;
+  NODE_ACTION_DECREMENT = 64;
+  NODE_ACTION_SHOW_MENU = 128;
+  NODE_ACTION_CONFIRM = 256;
+  NODE_ACTION_CANCEL = 512;
+  NODE_ACTION_RAISE = 1024;
+  NODE_ACTION_PICK = 2048;
+  NODE_ACTION_SCROLL_TO_VISIBLE = 4096;
+}
+
+message NumRange {
+  double value = 1;
+  double min = 2;
+  double max = 3;
+}
+
+// Explicitly clears a node's value in an update.
+message NoValue {}
+
+// One rich-text run: `len` UTF-16 code units in `style`.
+message Run {
+  uint32 len = 1;
+  uint32 style = 2;
+}
+
+// A node. In snapshots, absent = default. In Update ops, absent = unchanged
+// (hence proto3 `optional` on scalar fields).
+message Node {
+  uint32 id = 1;
+  optional Kind kind = 2;
+  optional uint32 flags = 3;              // NodeFlag bits
+  optional uint32 actions = 4;            // NodeAction bits
+  optional string label = 5;
+
+  oneof value {
+    string text = 6;
+    NumRange num = 7;
+    bool on = 8;
+    NoValue none = 23;
+  }
+
+  // Frame in points, relative to the parent (D12).
+  optional sint32 x = 9;
+  optional sint32 y = 10;
+  optional uint32 w = 11;
+  optional uint32 h = 12;
+
+  optional uint32 child_count = 13;       // snapshots only (tree pre-order, D7)
+  optional bytes icon_hash = 14;
+  optional uint32 style = 15;             // style table ID (D15)
+  optional fixed32 fill = 16;             // sampled background, RGBA (D16)
+  repeated Run runs = 17;                 // rich text, visible range only
+
+  // Scroll containers (D12) and virtualized lists (D10).
+  optional sint32 scroll_x = 18;
+  optional sint32 scroll_y = 19;
+  optional uint32 content_w = 20;
+  optional uint32 content_h = 21;
+  optional uint32 total_rows = 22;
+
+  optional uint32 variant = 24;           // Modal/Button/TextVariant, by kind
+  optional uint32 level = 25;             // heading level or outline depth
+  repeated string custom_actions = 26;    // rare app-specific AX actions
+  optional string placeholder = 27;
+  optional string help = 28;
+}
+
+enum Generic {
+  GENERIC_UNSPECIFIED = 0;
+  GENERIC_SYSTEM = 1;
+  GENERIC_SANS = 2;
+  GENERIC_SERIF = 3;
+  GENERIC_MONO = 4;
+  GENERIC_ROUNDED = 5;
+}
+
+message Font {
+  uint32 id = 1;
+  string family = 2;
+  Generic generic = 3;
+}
+
+enum Decoration {
+  DECORATION_NONE = 0;
+  DECORATION_UNDERLINE = 1;
+  DECORATION_STRIKETHROUGH = 2;
+}
+
+message Style {
+  uint32 id = 1;
+  uint32 font = 2;        // Font.id
+  float size = 3;         // points
+  uint32 weight = 4;      // 100–900
+  bool italic = 5;
+  fixed32 fg = 6;         // RGBA
+  fixed32 bg = 7;         // RGBA, 0 = none
+  uint32 deco = 8;        // Decoration bits
+}

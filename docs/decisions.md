@@ -146,6 +146,19 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 | D89 | **Interruptions** (calls, alerts) handled with a "take off the viewer" state; phone notifications mirrored on Android only. |
 | D90 | **Stated plainly:** MACLand can't run other installed phone apps in the headset on either platform. |
 
+## Detail design
+
+### Protocol details and versioning ([protocol.md](protocol.md), [`proto/`](../proto/README.md)), decided 2026-12-10
+
+| # | Decision |
+| --- | --- |
+| D91 | **Kind list** (structure, text, controls, input, collections, navigation, `OPAQUE`) plus `variant` and `level`; unknown kinds fall back to `GROUP` / `OPAQUE`. |
+| D92 | **Flag layout:** common flags in the low bits; `DISABLED` instead of "enabled". |
+| D93 | **Action bitmask** as listed, plus `custom_actions` strings. |
+| D94 | **Window ID = `CGWindowID`.** |
+| D95 | **Message set** per lane, including `HostState` for error screens and `Patch.acked_seqs` for exact reconciliation. |
+| D96 | **Versioning:** `major.minor`, minor only adds, host supports current + previous major, features by capability, explicit "update needed" screens, golden fixtures in CI. |
+
 ## Proposed (not yet confirmed)
 
 | # | Proposal | Why |

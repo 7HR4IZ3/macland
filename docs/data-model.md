@@ -139,6 +139,6 @@ message Op {
 
 ## Open items
 
-- Exact `Kind` list and flag bits: finalize when writing `proto/`.
+- ~~Exact `Kind` list and flag bits~~ → finalized in [protocol.md](protocol.md) and `proto/` (D91–D93).
 - The cost of `AXAttributedStringForRange` across apps: measure with `--styles`.
 - Pixel colour sampling: reuse the pixel-patch capture path (see Capture).
