@@ -69,7 +69,7 @@ Smaller design areas, decided just before the phase that needs them:
 ## Next steps, in order
 
 1. S1 (`tools/ax-explorer`) and S5 (`tools/reflow-check`) are done on the dev Mac: results in `docs/semantic-streaming.md`, `docs/capture.md` and `docs/scene-layout.md`. Small S1 gaps: Mail (needs an account), Chrome, async after-action timing. Do **not** commit raw dumps or screenshots: they contain personal content (`ax-dumps/` is git-ignored).
-2. Spike S4 (transport latency: framing + TLS over Network.framework on home Wi-Fi) can run Mac-only with the existing Kotlin/Swift framing.
+2. Spike S4 ran on 2026-12-10 (`tools/transport-bench`, results in `docs/channels.md`): the lane scheduler alone doesn't bound action latency, so proposals P11–P12 (receiver credit, rate-scaled chunks) await the owner. The home Wi-Fi was too poor (2.4 GHz, −73 dBm) to validate D81's < 20 ms; rerun on 5 GHz. Building the host locally needs `protoc` (`brew install protobuf`).
 3. Spikes S2 (Compose → Metal texture) and S3 (Cardboard SDK + text sharpness) need the iPhone 11. See `docs/roadmap.md`.
 5. Phase 1 is done; next is Phase 2 (Mac host core), which needs S1's numbers and a Mac to run against. Without a Mac: more shared-core work (scene/window manager from the kitchen sink, D109–D110) and iOS snapshot inflate via the Compression framework.
 

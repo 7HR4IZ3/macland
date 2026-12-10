@@ -1,0 +1,4 @@
+.build/
+.cert/
+iOS/*.xcodeproj/
+iOS/Info.plist

@@ -112,3 +112,36 @@ Whole-window pixel mode and live regions (video, games, remote rendering) use a 
 | Scrolling a long list | < 50 KB/s (row ranges + scroll offsets) |
 | Opening a new window | snapshot under ~10 KB compressed, typical |
 | Action → ack round trip, local Wi-Fi | < 20 ms |
+
+## Spike S4: transport latency (2026-12-10)
+
+Measured with `tools/transport-bench`: TLS 1.3 over TCP with `TCP_NODELAY` (Network.framework on both sides), the host's real framing and lane scheduler (`Framing.swift`, compiled into the bench unchanged), and bench payloads sized like the real messages (action 16 B, ack 13 B, patch 200 B, snapshots 64 KB in 16 KB chunks). Per phase: 300 actions at 50 Hz, patches at 30 Hz echoed back, and, in load phases, a continuous snapshot stream on lane 4. The load phases differ only in how far the host may write ahead:
+
+| Mode | Rule |
+| --- | --- |
+| naive | up to 4 MB handed to Network.framework |
+| limit64 | ≤ 64 KB handed over and not yet consumed by the stack |
+| credit128 | ≤ 128 KB beyond what the client has confirmed receiving (the client credits every chunk on the control lane) |
+| adaptive | credit window = measured delivery rate × (min RTT + 20 ms), floor 32 KB |
+
+**Mac only** (M1 Air, client and server on the same Mac; no radio). Action → ack, p50 / p95:
+
+| Path | Handshake p50 | Idle | adaptive | credit128 | limit64 | naive |
+| --- | --- | --- | --- | --- | --- | --- |
+| Wi-Fi address (192.168.x) | 4–5 ms | 0.4 / 0.7 ms | 2.3 / 6.3 ms | 0.8 / 2.8 ms | 2.7 / 6–87 ms | **3.4 / 6.3 s** |
+| 127.0.0.1 | 4 ms | 2.5 / 33 ms | — | 0.9 / 1.7 ms | 3.3 / 39 ms | **0.8 / 2.2 s** |
+
+**iPhone 11 over home Wi-Fi.** The link was poor: the Mac on 2.4 GHz channel 11, 20 MHz, −73 dBm, MCS 1 (34 Mbit/s PHY rate); router ping averaged 69 ms (max 247 ms) with the Mac nearly idle; the bench got 1–3 Mbit/s. Two runs 15 minutes apart:
+
+| | Handshake p50 | Idle action → ack (p50 / p95) | Idle patch → echo | Under load (best mode) |
+| --- | --- | --- | --- | --- |
+| Run 1 | 87 ms | 41 / 120 ms | 24 / 150 ms | (phases contaminated by the naive backlog; bench fixed afterwards) |
+| Run 2 | 1.1 s (max 18 s) | 6.0 / 6.7 s | 6.9 / 7.9 s | adaptive 751 / 1,335 ms; credit128 1.1 / 1.8 s; limit64 5.4 / 8.6 s; naive 16.6 / 18 s |
+
+What this shows:
+
+- **TLS and framing cost nothing that matters.** On the Mac the whole path adds well under 1 ms; the handshake is 4–5 ms locally and ~90 ms over Wi-Fi.
+- **The lane scheduler alone does not bound action latency.** Priority only applies to frames still in the scheduler. Bytes already handed to Network.framework and the kernel's send buffer go first, so with a deep write-ahead an action waits behind *megabytes*, not one chunk: 0.8–3.4 s even with no radio. Limiting writes by the stack's "content processed" callbacks (limit64) isn't enough either, because the socket buffer still fills. **Only receiver-confirmed credit kept the queue short** (p95 1.7–2.8 ms on the Mac). See P11.
+- **On a slow link the window and the chunk size must scale with the measured rate.** At ~1 Mbit/s a fixed 128 KB window is ~1 s of queue and one 16 KB chunk is ~130 ms of airtime, so an action can't beat that floor. The adaptive window did best on the phone (751 ms vs 1.1 s for credit128) but its 32 KB floor was still ~370 ms at the measured 0.7 Mbit/s. See P11 and P12.
+- **The < 20 ms action → ack target (D81) is not validated.** It holds without a radio; on this Wi-Fi the idle round trip alone was 41 ms p50 in the better run and the link is the bottleneck. Rerun on a decent 5 GHz link before treating D81 as met or missed. Client-side prediction (D32) is what keeps the UI responsive on links like this one.
+- **Practical notes for the host:** the macOS application firewall blocks incoming connections to the host until the user allows them (a system prompt on first listen; loopback is unaffected), so first-run (D118) needs a step for it. Bonjour advertises a randomized `<uuid>.local` hostname for the service, which resolved and connected fine from the phone (over IPv6 link-local).
