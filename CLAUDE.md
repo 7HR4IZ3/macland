@@ -32,7 +32,7 @@ Shared Kotlin owns all logic (protocol, scene graph, window manager, dwell/input
 
 ## Current status
 
-- `docs/`: design docs, done. `design/`: UI preview (three.js) and links to the mockups.
+- `docs/`: design docs, done. `design/kitchensink/`: three.js kitchen sink of every shell component (reference for Phase 4); `design/README.md` links the mockups.
 - `proto/`: v1 wire protocol schemas. `tools/proto-check/check.py` compiles them and checks `fixtures/golden/v1.0/`.
 - **Skeleton (D97–D104):**
   - `client/` (Gradle 9.9.3, Kotlin 2.5.0, Compose MP 1.13.0, Wire 7.2.2): `shared-core` (Wire codegen from `proto/`, platform interfaces in `platform/Ports.kt`, `MacLandCore` entry point, scene list types), `shared-ui` (Compose; exports iOS framework `MACLandShared`), `desktop-sim`, `mock-host`. **All of it builds in CI**: JVM tests pass, and the iOS framework (`linkDebugFrameworkIosSimulatorArm64`) links on the macOS runner. `ios/` and `android/` are README placeholders.
@@ -61,7 +61,7 @@ Smaller design areas, decided just before the phase that needs them:
 
 - **Protocol details and versioning: decided** → `docs/protocol.md` + real schemas in `proto/macland/v1/*.proto` (D91–D96). They compile with protoc; measured sizes match the estimates.
 - **Code structure: decided** → `docs/code-structure.md` (D97–D104). Monorepo; two Kotlin modules (`shared-core`, `shared-ui`); native services behind Kotlin interfaces; native-owned frame loop; Swift package host with serial AX queues; build-time codegen; `dev.macland` namespace; CI jobs. **Skeleton created** (see Current status).
-- **UI design: decided** → `docs/ui-design.md` (D105–D117). Liquid glass, minimal text, hover never solid white + reticle halo, reticle glyph per mode (move, resize, I-beam, scroll, menu, pause) and a context menu for the Menu tool, window controls (close/minimize/move/resize), windows never overlap (free-slot rule), moving keeps the grab point, launcher, dock with running apps, Control Center, keyboard layout (windows rise ~10°), notifications, three environments. **Reference implementation:** `design/preview/index.html` (three.js; hosted at https://claude.ai/artifact/8TRdqWmLp6MB7rc5wtCC74). Mockups: https://claude.ai/artifact/DFHpuoXyGtGMdg52xW94Q1.
+- **UI design: decided** → `docs/ui-design.md` (D105–D117). Liquid glass, minimal text, hover never solid white + reticle halo, reticle glyph per mode (move, resize, I-beam, scroll, menu, pause) and a context menu for the Menu tool, window controls (close/minimize/move/resize), windows never overlap (free-slot rule), moving keeps the grab point, launcher, dock with running apps, Control Center, keyboard layout (windows rise ~10°), notifications, three environments. **Reference implementation (kitchen sink):** `design/kitchensink/index.html` (three.js; hosted at https://claude.ai/artifact/8TRdqWmLp6MB7rc5wtCC74). Mockups: https://claude.ai/artifact/DFHpuoXyGtGMdg52xW94Q1.
 - Before Phases 3–4: first-run setup, error states (driven by `HostState`).
 - Later: Mac multi-display/Spaces/full-screen, audio, accessibility and languages, contributor setup.
 

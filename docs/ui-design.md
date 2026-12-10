@@ -5,7 +5,7 @@ Status: **decided** (D105–D117, 2026-12-10). Applies the decisions in [scene-l
 Two working references:
 
 - **Mockups** (design canvas): https://claude.ai/artifact/DFHpuoXyGtGMdg52xW94Q1 — main scene, dock states, gaze keyboard, Control Center, Cinema.
-- **3D preview** (three.js, runs in a phone browser, has a Cardboard stereo view): https://claude.ai/artifact/8TRdqWmLp6MB7rc5wtCC74 — source in [`design/preview/index.html`](../design/preview/index.html). It implements the window manager, dwell, dock, launcher, Control Center and keyboard described here, and is the reference for Phase 4 behaviour.
+- **Kitchen sink** (three.js, runs in a phone browser, has a Cardboard stereo view): https://claude.ai/artifact/8TRdqWmLp6MB7rc5wtCC74 — source in [`design/kitchensink/`](../design/kitchensink/). It implements the window manager, dwell, dock, launcher, Control Center and keyboard described here, and is the reference for Phase 4 behaviour.
 
 ## Style (D105–D106)
 
