@@ -1,0 +1,112 @@
+# Scene and layout
+
+Where things live in space, how big they are, and how a Mac window becomes spatial UI.
+
+Status: **decided** (see [decisions.md](decisions.md), D37–D46). Comfort numbers are starting points to validate on the iPhone 11.
+
+## The constraint that shapes everything: legibility
+
+- In a Cardboard viewer each eye gets ~896 px across ~85–90°: about **10 pixels per degree** (Vision Pro: ~34).
+- Readable text needs a capital letter ~9–10 px tall, so **body text must be ~1.3° tall**.
+- At that size, 13 pt Mac text needs ~10 pt of window width per degree: **a 1000 pt wide window would span ~100°**, more than the whole field of view (comfortable reading zone ≈ 60°).
+
+So Mac windows can't be shown 1:1. Three tools combine (D38–D39, D42):
+
+1. **Resize the real Mac window** (the AX API can set `AXSize`) to a panel budget of ~600 pt wide at readable scale, so **the app reflows itself natively**. Original sizes are restored on disconnect; opt-out per app.
+2. **Split into panels** in spatial mode: sidebars and inspectors become their own panels.
+3. **Focus lens:** dwell-hold or pinch magnifies dense or pixel areas 2×.
+
+## Units and comfort numbers (D37)
+
+Layout uses **degrees and metres**, never pixels.
+
+| Quantity | Starting value |
+| --- | --- |
+| Body text height | ≥ ~1.3° |
+| Selectable target | ≥ ~3° (smaller controls get an enlarged hit area so they still snap) |
+| Default panel distance | ~1.3 m (comfortable range 0.8–2.5 m) |
+| Modal offset | ~0.2 m closer than its parent |
+
+## Two kinds of space (D40)
+
+| Layer | What's in it | How it moves |
+| --- | --- | --- |
+| **World layer** (normal views) | App windows, native app panels, launcher | Stays put: fixed on the cylinder around you (3DoF) or anchored in the room (6DoF). You turn your head to look at it. |
+| **User layer** (follows you) | Dock, pop-up keyboard, notifications, control center | **Comes with you.** Follows your position and, with a slight lag, the direction you face. |
+| **Head-locked** | Reticle and dwell ring only | Rigidly fixed to your head. |
+
+### How the user layer follows (lazy follow)
+
+- **Position:** follows your head's position (6DoF), so it stays with you as you move around.
+- **Direction:** follows your **body heading**, not every head turn. When you turn more than ~25–30° for more than ~0.5 s, the layer eases round to your new heading over ~300 ms.
+- **Height:** fixed relative to the horizon, not to where your head points. That's why looking down reveals the dock and looking up reveals control center.
+- **Freezes while you use it:** while your gaze is on a user-layer element, it stops following.
+
+Why not lock these rigidly to the head: the reticle is head-locked, so a head-locked dock or keyboard would move with the reticle and **you could never aim at a key**. Rigid head-locked UI is also a leading cause of discomfort. Lazy follow keeps them always nearby but still targetable.
+
+| Element | Placement in the user layer |
+| --- | --- |
+| Dock | Strip ~30° below the horizon, centred on your heading |
+| Pop-up keyboard | Appears ~20–25° below eye level in front of you when a text field gets focus; dismissed when focus leaves |
+| Notifications | Top-left of your heading (~20° up, ~20° left), shown briefly, then moved to the notification list |
+| Control center | ~35° above the horizon (look up), or long-press the viewer button |
+
+## Scene structure
+
+```
+world
+ ├─ environment (skybox / passthrough)
+ ├─ world layer: room anchors (6DoF) or cylinder around you (3DoF)
+ │   ├─ panels (Mac windows, native apps, launcher)
+ │   │   ├─ ornaments (toolbars, tabs, status)
+ │   │   └─ modals (sheets, popovers, menus)
+ ├─ user layer (lazy follow): dock, keyboard, notifications, control center
+ └─ head-locked: reticle, dwell ring
+```
+
+## World-layer placement (D41)
+
+- **3DoF (default on the iPhone 11):** panels sit on an invisible **cylinder around you** (radius ~1.3 m), fixed in yaw. Recenter brings the focused panel in front of you.
+- **6DoF (ARKit):** panels anchored in the room, layouts saved per room (ARKit world maps).
+
+## Window manager (D42)
+
+- **New windows** open beside the focused panel, in the nearest free space on the cylinder.
+- **Move** by grabbing the panel bar (along the cylinder), **push/pull** to change distance, **resize** from the corners.
+- **Two kinds of focus:**
+  - **Gaze focus** (which panel you're looking at) drives the detail level (D9) and the target of voice commands.
+  - **Mac focus** changes only when you interact, so looking around doesn't keep raising windows on the Mac.
+- **Minimize** → dock. **Close** → the real close action on the Mac.
+- **Layouts remembered** per room and per app.
+
+## Spatial rules (D43)
+
+Declarative rules over the component tree:
+
+| Mac pattern | Spatial result |
+| --- | --- |
+| Toolbar | Ornament above or below the panel, gaze-sized targets |
+| Tab group | Ornament tab strip |
+| Sidebar (narrow first pane of a split with a list/outline) | Own panel to the left, angled toward you |
+| Inspector (narrow last pane of a split) | Own panel to the right |
+| Sheet / dialog | Modal panel 0.2 m closer; parent dims |
+| Popover / menu | Floats beside its anchor element, large items |
+| Menu bar | App menu ornament, on demand |
+| Progress / status | Chip ornaments |
+
+- **Per-app adapters** override the defaults: small rule files that contributors can own.
+- **Faithful mode ships first** (confirms proposal P5): same scene, rules off.
+
+## Depth and hover (D44)
+
+- **Gaze hover:** the element under the reticle lifts slightly and brightens.
+- **Depth only for meaning:** modals in front, ornaments slightly forward. No decorative depth.
+
+## Performance budget (D45)
+
+- **4–6 panels at full detail** on the iPhone 11; the rest drop to `summary` (D9).
+- **Panel texture resolution follows apparent size**, so far or small panels cost fewer pixels.
+
+## Focus lens (D46)
+
+- Dwell-hold (~1 s on the same spot) or pinch-spread opens a 2× lens over dense content or pixel regions; looking away closes it.

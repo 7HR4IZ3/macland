@@ -58,6 +58,21 @@ Goal: light, fast, low bandwidth.
 | D35 | **Bonjour discovery** (`_macland._tcp`), QR fallback; **TLS 1.3 with the host certificate pinned at QR pairing.** |
 | D36 | **Video on a separate WebRTC path**, added after the semantic path works. |
 
+### Scene and layout ([scene-layout.md](scene-layout.md)), decided 2026-12-10
+
+| # | Decision |
+| --- | --- |
+| D37 | **Layout in degrees and metres:** body text ≥ ~1.3°, targets ≥ ~3°, panels at ~1.3 m, modals 0.2 m closer (validate on device). |
+| D38 | **The host resizes Mac windows to a panel budget** (~600 pt wide at readable scale) so apps reflow natively; restored on disconnect; opt-out per app. |
+| D39 | **Focus lens** (2×) for dense content and pixel regions, via dwell-hold or pinch. |
+| D40 | **Two kinds of space:** a **world layer** (app windows, native app panels, launcher) that stays put, and a **user layer** (dock, pop-up keyboard, notifications, control center) that follows the user with **lazy follow** (position follows, heading eases after ~25–30° / 0.5 s, height fixed to the horizon, frozen while gazed). Only the reticle and dwell ring are rigidly head-locked. |
+| D41 | **World layer placement:** cylinder around the user in 3DoF; room anchors with saved layouts in 6DoF. |
+| D42 | **Window manager** with separate gaze focus and Mac focus; layouts remembered per room and app. |
+| D43 | **Spatial rules engine** with per-app adapters; **faithful mode first** (confirms P5). |
+| D44 | **Gaze hover lift**; depth only for meaning. |
+| D45 | **4–6 full-detail panels** on the iPhone 11; texture resolution follows apparent size. |
+| D46 | **Focus lens opens** on ~1 s dwell-hold or pinch-spread; closes when you look away. |
+
 ## Proposed (not yet confirmed)
 
 | # | Proposal | Why |
@@ -66,7 +81,7 @@ Goal: light, fast, low bandwidth.
 | P2 | Mac host in Swift | ScreenCaptureKit, AX API, CGEvent, VideoToolbox have no Kotlin equivalent |
 | P3 | ~~Protocol in protobuf~~ → decided, see D14 | |
 | P4 | ~~WebSocket transport first~~ → replaced by D28 (TLS over TCP with own framing) | |
-| P5 | Faithful mode before spatial mode | Proves the pipeline before layout heuristics |
+| P5 | ~~Faithful mode before spatial mode~~ → decided, see D43 | |
 | P6 | Apache-2.0 license | Matches the Cardboard SDK; permissive for contributors |
 | P7 | Host distributed outside the App Store (notarized GitHub releases + Homebrew cask) | Needs non-sandboxed access to other apps |
 
