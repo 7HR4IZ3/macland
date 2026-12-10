@@ -39,7 +39,7 @@ Shared Kotlin owns all logic (protocol, scene graph, window manager, dwell/input
   - `client/` (Gradle 9.9.3, Kotlin 2.5.0, Compose MP 1.13.0, Wire 7.2.2): `shared-core` (Wire codegen from `proto/`, platform interfaces in `platform/Ports.kt`, `MacLandCore` entry point, scene list types), `shared-ui` (Compose; exports iOS framework `MACLandShared`), `desktop-sim`, `mock-host`. **All of it builds in CI**: JVM tests pass, and the iOS framework (`linkDebugFrameworkIosSimulatorArm64`) links on the macOS runner. `ios/` and `android/` are README placeholders.
   - `host/` Swift package (MLProtocol with the swift-protobuf plugin via the `Sources/MLProtocol/Proto` symlink to `proto/`, MLCapture, MLRouter, MLServer, MLInput, MLHostCore, tests). **Builds and tests pass in CI on macOS** (swift-protobuf 1.43; needs `protoc`, e.g. `brew install protobuf`). `App/` and `TestApp/` are README placeholders.
   - `LICENSE` (Apache-2.0), `fixtures/`, `.github/workflows/ci.yml` (proto, shared, host, ios jobs).
-- `tools/ax-explorer/`: Swift CLI for spike S1 (`list`, `dump`, `bench`, `watch`; `--styles` measures the cost of reading fonts and colours). **Compiles in CI on macOS**; not yet run against real apps (needs a Mac with Accessibility permission).
+- `tools/ax-explorer/`: Swift CLI for spike S1 (`list`, `dump`, `bench`, `watch`; `--styles` measures the cost of reading fonts and colours). **Compiles in CI on macOS** and builds cleanly locally. First real run on 2026-12-10 (M1 Air, macOS 27): results are in `docs/semantic-streaming.md` (App coverage, Performance targets). Notes, Mail, Safari, Chrome and Slack still need measuring: they had no windows on the current Space. Windows on other Spaces are invisible to `AXWindows`.
 
 ## Design discussion (complete)
 

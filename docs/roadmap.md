@@ -24,7 +24,7 @@ Small and throwaway; each answers one question. Results update the docs and deci
 
 | # | Spike | Question | Done when |
 | --- | --- | --- | --- |
-| S1 | **AX explorer** (`tools/ax-explorer`, written) | What do apps expose, how fast, how reliable are notifications, what do styles cost? | `bench` (+ `--visible-only`, `--styles`, `--electron`) and `watch` results across Finder, Notes, Mail, Safari, System Settings, Chrome, Slack, VS Code; capture tuning checklist filled in |
+| S1 | **AX explorer** (`tools/ax-explorer`, first run 2026-12-10: native, SwiftUI and Electron measured; Notes, Mail, Safari, Chrome, Slack still to do) | What do apps expose, how fast, how reliable are notifications, what do styles cost? | `bench` (+ `--visible-only`, `--styles`, `--electron`) and `watch` results across Finder, Notes, Mail, Safari, System Settings, Chrome, Slack, VS Code; capture tuning checklist filled in |
 | S2 | **Compose → Metal texture** | Fast enough on an iPhone 11 with redraw-on-change? | Several panels at 60 fps measured; else switch panel drawing to Skia/Skiko |
 | S3 | **Cardboard SDK on iPhone 11** | Stereo + distortion at 60 fps; is text sharp enough at ~1.3×? | Test scene with text panels; legibility numbers (D37) checked |
 | S4 | **Transport** | Framing + TLS over Network.framework: round trip on home Wi-Fi? | Action → ack and patch latency measured against D81 |

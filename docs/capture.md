@@ -87,10 +87,10 @@ Anything unmatched gets a new ID. IDs are never reused within a session (D8).
 
 ## Tuning checklist (from spike S1)
 
-| Setting | Starting value | Measure with |
-| --- | --- | --- |
-| Live AX timeout | 250 ms | `bench` timeouts column, slow apps |
-| After-action checks | 50 / 150 / 500 ms | `watch` while clicking, which notifications fire |
-| Background check rate | 1 Hz | `watch`: apps whose notifications never fire |
-| Pixel stream rate | 1–2 fps | later, on the host |
-| Initial read budget | aim < 100 ms per typical window | `bench` cold/warm read times, `--visible-only` |
+| Setting | Starting value | Measure with | S1 result (2026-12-10, see [semantic-streaming.md](semantic-streaming.md#app-coverage)) |
+| --- | --- | --- | --- |
+| Live AX timeout | 250 ms | `bench` timeouts column, slow apps | No timeouts from responsive apps. A hung Disk Utility blocked a whole read at the 2 s tool default: keep it short. |
+| After-action checks | 50 / 150 / 500 ms | `watch` while clicking, which notifications fire | Not yet measured with clicks. |
+| Background check rate | 1 Hz | `watch`: apps whose notifications never fire | Needed: Finder sent no created/destroyed/row-count events for file adds and removes; Activity Monitor sends only `AXValueChanged`; idle Electron sent none. |
+| Pixel stream rate | 1–2 fps | later, on the host | n/a |
+| Initial read budget | aim < 100 ms per typical window | `bench` cold/warm read times, `--visible-only` | Warm 90–135 ms for 100–400 elements (≈ 0.4–1 ms per element); cold 2–4× slower. `--visible-only` cut Activity Monitor from 2.1 s to 138 ms. |
