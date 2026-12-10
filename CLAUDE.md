@@ -35,10 +35,10 @@ Shared Kotlin owns all logic (protocol, scene graph, window manager, dwell/input
 - `docs/`: design docs, done.
 - `proto/`: v1 wire protocol schemas. `tools/proto-check/check.py` compiles them and checks `fixtures/golden/v1.0/`.
 - **Skeleton (D97–D104):**
-  - `client/` (Gradle 9.9.3, Kotlin 2.5.0, Compose MP 1.13.0, Wire 7.2.2): `shared-core` (Wire codegen from `proto/`, platform interfaces in `platform/Ports.kt`, `MacLandCore` entry point, scene list types), `shared-ui` (Compose; exports iOS framework `MACLandShared`), `desktop-sim`, `mock-host`. **JVM parts build and `:shared-core:jvmTest` passes** (verified on Linux). iOS targets need a Mac. `ios/` and `android/` are README placeholders.
-  - `host/` Swift package (MLProtocol with the swift-protobuf plugin via the `Sources/MLProtocol/Proto` symlink to `proto/`, MLCapture, MLRouter, MLServer, MLInput, MLHostCore, tests). **Never compiled**: first `swift build` on the Mac may need small fixes. `App/` and `TestApp/` are README placeholders.
+  - `client/` (Gradle 9.9.3, Kotlin 2.5.0, Compose MP 1.13.0, Wire 7.2.2): `shared-core` (Wire codegen from `proto/`, platform interfaces in `platform/Ports.kt`, `MacLandCore` entry point, scene list types), `shared-ui` (Compose; exports iOS framework `MACLandShared`), `desktop-sim`, `mock-host`. **All of it builds in CI**: JVM tests pass, and the iOS framework (`linkDebugFrameworkIosSimulatorArm64`) links on the macOS runner. `ios/` and `android/` are README placeholders.
+  - `host/` Swift package (MLProtocol with the swift-protobuf plugin via the `Sources/MLProtocol/Proto` symlink to `proto/`, MLCapture, MLRouter, MLServer, MLInput, MLHostCore, tests). **Builds and tests pass in CI on macOS** (swift-protobuf 1.43; needs `protoc`, e.g. `brew install protobuf`). `App/` and `TestApp/` are README placeholders.
   - `LICENSE` (Apache-2.0), `fixtures/`, `.github/workflows/ci.yml` (proto, shared, host, ios jobs).
-- `tools/ax-explorer/`: Swift CLI for spike S1 (`list`, `dump`, `bench`, `watch`; `--styles` measures the cost of reading fonts and colours). **Written but never compiled.** It was authored in a Linux sandbox with no macOS SDK, so expect possible compile errors on the first `swift build`. Fix them minimally and keep behaviour as documented in its README.
+- `tools/ax-explorer/`: Swift CLI for spike S1 (`list`, `dump`, `bench`, `watch`; `--styles` measures the cost of reading fonts and colours). **Compiles in CI on macOS**; not yet run against real apps (needs a Mac with Accessibility permission).
 
 ## Design discussion (complete)
 
@@ -66,11 +66,15 @@ Smaller design areas, decided just before the phase that needs them:
 
 ## Next steps, in order
 
-1. `cd tools/ax-explorer && swift build -c release`; fix any compile errors. Also `cd host && swift build && swift test` (first build of the host skeleton).
+1. `cd tools/ax-explorer && swift build -c release` (already compiles in CI).
 2. Make sure the terminal app has Accessibility permission, then run `ax-explorer bench` (and `--visible-only`, `--electron` / `--enhanced-ui` variants) and `ax-explorer watch` on a few apps.
 3. Use `ax-dumps/summary.md` to fill in the **App coverage** table and **Performance targets** in `docs/semantic-streaming.md` with measured numbers. Do **not** commit raw dumps: they can contain personal content (`ax-dumps/` is git-ignored).
 4. Then spikes S2 (Compose → Metal texture on iPhone 11), S3 (Cardboard SDK + text sharpness on iPhone 11), S4 (transport latency), S5 (window resize reflow). See `docs/roadmap.md`.
 5. Then Phase 1: foundations (proto, framing, mock host, desktop simulator).
+
+## CI
+
+`.github/workflows/ci.yml`: `proto` and `shared` on Linux, `host` and `ios` on macOS. All green as of the skeleton commit. The host job takes ~7–8 minutes (swift-protobuf builds from source).
 
 ## Conventions
 

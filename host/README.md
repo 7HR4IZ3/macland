@@ -23,4 +23,4 @@ Needs `protoc`: `brew install protobuf`, then `PROTOC_PATH=$(which protoc) swift
 
 `Sources/MLProtocol/Proto` is a symlink to the repo's `proto/` folder, because the swift-protobuf plugin needs the schemas inside the target. If your setup doesn't follow the symlink, replace it with a copy: `rm Sources/MLProtocol/Proto && cp -R ../proto Sources/MLProtocol/Proto` (and don't commit the copy).
 
-**Status:** written on Linux, **never compiled**. Expect to fix small issues on the first `swift build` on a Mac.
+**Status:** builds and unit tests pass in CI (macOS runner).
