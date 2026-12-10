@@ -64,6 +64,9 @@ Details in [semantic-streaming.md](semantic-streaming.md).
 
 ## Transport
 
+> Decided in [channels.md](channels.md): TLS over TCP with our own framing (D28). The notes below are the original draft.
+
+
 - **Phase 1:** WebSocket over TLS (Ktor client on the phone, Network.framework on the Mac). Carries tree snapshots, diffs, actions, and pixel patches as compressed images. Tree diffs are small, so this is plenty.
 - **Later:** a video channel (WebRTC via `webrtc-kmp`, or HEVC over UDP/QUIC) for whole-window pixel mode, video regions and remote rendering. Head pose and timestamps go alongside each frame for reprojection.
 - **USB mode** for lowest latency.

@@ -18,7 +18,7 @@ Full design: `docs/vision.md`, `docs/architecture.md`, `docs/semantic-streaming.
 - **Semantic streaming** from the AX tree, not just window video.
 - **Open source**, public repo `7HR4IZ3/macland`.
 
-Everything listed as "Proposed" in `docs/decisions.md` is a suggestion, not confirmed (Swift host, protobuf, WebSocket first, Apache-2.0, etc.).
+Everything listed as "Proposed" in `docs/decisions.md` is a suggestion, not confirmed (Swift host, Apache-2.0, etc.). Protobuf and the transport are now decided (D14, D28).
 
 ## Architecture in one paragraph
 
@@ -41,7 +41,8 @@ The owner is going through the system part by part, in this order, deciding each
 
 - **1. Data model: decided** → `docs/data-model.md` (D7–D19). Light and low-bandwidth: flat node table, field-level patches on a ~30 Hz tick, per-window level of detail, protobuf, fonts and colours in v1 via session style tables.
 - **2. Capture: decided** → `docs/capture.md` (D20–D27). Window list from the window server, AX only for full-detail windows, per-app queues with short timeouts, notifications + after-action checks + slow background check, two-step stable IDs, low-res pixel stream for colours and patches.
-- **3. Sync and action channels: next.**
+- **3. Sync and action channels: decided** → `docs/channels.md` (D28–D36). TLS over TCP with own framing (native sockets, shared Kotlin framing), six priority lanes with 16 KB chunks, latest-state-wins backpressure, instant actions with prediction and rollback, resume tokens, pinned certificates, WebRTC for video later.
+- **4. Scene and layout: next.**
 
 ## Next steps, in order
 

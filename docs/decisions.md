@@ -44,6 +44,20 @@ Goal: light, fast, low bandwidth.
 | D26 | **Electron enabled automatically** (`AXManualAccessibility`), **Chromium opt-in** (`AXEnhancedUserInterface`), pixels for the rest. |
 | D27 | **Excluded-apps list** (password managers and banking by default), secure fields never read, **streaming indicator** with pause on the Mac. |
 
+### Sync and action channels ([channels.md](channels.md)), decided 2026-12-10
+
+| # | Decision |
+| --- | --- |
+| D28 | **TLS 1.3 over TCP with our own length-prefixed framing.** Native sockets per platform (Network.framework on iOS and Mac, Java sockets on Android); framing, chunking and scheduling in shared Kotlin. Replaces proposal P4. |
+| D29 | **Six priority lanes** (actions, acks, control, patches, snapshots, blobs); large messages split into ≤ 16 KB interleaved chunks. |
+| D30 | **Host holds and merges a window's patches while its snapshot is in flight;** client acks the latest revision per window. |
+| D31 | **Latest state wins under backpressure:** lower tick rate for lagging windows, off-screen blobs dropped. |
+| D32 | **Instant actions:** local prediction, acks, reconciliation with rollback (~500 ms), typing rebased on incoming edits, `target_gone` instead of acting on a different element. |
+| D33 | **Resume tokens** plus a ring buffer of recent patches per window; snapshot only when the gap isn't covered. |
+| D34 | **Ping every 1 s** for RTT and clock offset; "reconnecting" state after 3 s without a reply. |
+| D35 | **Bonjour discovery** (`_macland._tcp`), QR fallback; **TLS 1.3 with the host certificate pinned at QR pairing.** |
+| D36 | **Video on a separate WebRTC path**, added after the semantic path works. |
+
 ## Proposed (not yet confirmed)
 
 | # | Proposal | Why |
@@ -51,7 +65,7 @@ Goal: light, fast, low bandwidth.
 | P1 | iOS client first, Android after the shared core proves out | Test device is an iPhone 11 |
 | P2 | Mac host in Swift | ScreenCaptureKit, AX API, CGEvent, VideoToolbox have no Kotlin equivalent |
 | P3 | ~~Protocol in protobuf~~ → decided, see D14 | |
-| P4 | WebSocket transport first; video channel later | Tree diffs are small; video only needed for pixel mode |
+| P4 | ~~WebSocket transport first~~ → replaced by D28 (TLS over TCP with own framing) | |
 | P5 | Faithful mode before spatial mode | Proves the pipeline before layout heuristics |
 | P6 | Apache-2.0 license | Matches the Cardboard SDK; permissive for contributors |
 | P7 | Host distributed outside the App Store (notarized GitHub releases + Homebrew cask) | Needs non-sandboxed access to other apps |
