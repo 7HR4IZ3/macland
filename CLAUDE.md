@@ -35,7 +35,7 @@ Shared Kotlin owns all logic (protocol, scene graph, window manager, dwell/input
 - `docs/`: design docs, done.
 - `tools/ax-explorer/`: Swift CLI for spike S1 (`list`, `dump`, `bench`, `watch`; `--styles` measures the cost of reading fonts and colours). **Written but never compiled.** It was authored in a Linux sandbox with no macOS SDK, so expect possible compile errors on the first `swift build`. Fix them minimally and keep behaviour as documented in its README.
 
-## Design discussion (in progress)
+## Design discussion (complete)
 
 The owner is going through the system part by part, in this order, deciding each one: 1. data model, 2. capture, 3. sync and action channels, 4. scene and layout, 5. rendering, 6. sensors and interaction, 7. action router, 8. cross-cutting (pairing, security, performance targets, testing). Decisions go in `docs/decisions.md` and each part gets its own doc.
 
@@ -47,15 +47,16 @@ The owner is going through the system part by part, in this order, deciding each
 - **6. Sensors and interaction: decided** → `docs/interaction.md` (D56–D69). **Gaze + dwell is the primary input**; no Cardboard viewer button. Built-in actions (double-dwell to open, edge scroll, grab bars) plus dock tools (Select, Scroll, Move, Menu, Keyboard, Pause, More). Optional clickers/volume keys; **volume up+down = recenter**. **Headset input mode:** the Mac host locks the mouse and the Mac trackpad/keyboard control the headset. Pinch, voice and head gestures later.
 - **7. Action router: decided** → `docs/action-router.md` (D70–D78). Resolve via ID map (`target_gone` rather than guess), AX actions first with synthesized events as last resort on visible elements only, minimal Mac focus changes, per-app queues, immediate acks, window frames saved to disk and restored, rate limits and destructive-action checks.
 - **8. Cross-cutting: decided** → `docs/cross-cutting.md` (D79–D84). QR pairing with pinned certs and hardware keys, local-network-only security, performance targets as acceptance criteria, testing strategy (mock host/client, desktop simulator), Apache-2.0, iOS 17 / Android 10 / macOS 14 minimums.
-- **Now discussing: standalone mode** (phone without a Mac). Then: rewrite `docs/roadmap.md` around all decisions and start the hands-on spikes.
+- **Standalone mode: decided** → `docs/standalone.md` (D85–D90). One OS with window sources (Mac, built-in apps, web); **v1 = Mac-linked + Home + Cinema**; semantic browser and Files in v1.x.
+- **Design complete.** `docs/roadmap.md` is rewritten around all decisions: v1 scope, spikes S1–S5, phases 1–6, after-v1. Work now moves to the spikes.
 
 ## Next steps, in order
 
 1. `cd tools/ax-explorer && swift build -c release`; fix any compile errors.
 2. Make sure the terminal app has Accessibility permission, then run `ax-explorer bench` (and `--visible-only`, `--electron` / `--enhanced-ui` variants) and `ax-explorer watch` on a few apps.
 3. Use `ax-dumps/summary.md` to fill in the **App coverage** table and **Performance targets** in `docs/semantic-streaming.md` with measured numbers. Do **not** commit raw dumps: they can contain personal content (`ax-dumps/` is git-ignored).
-4. Then spikes S2 (Compose → Metal texture on iPhone 11), S3 (Cardboard SDK on iPhone 11), S4 (transport latency). See `docs/roadmap.md`.
-5. Then Phase 1: Mac host core.
+4. Then spikes S2 (Compose → Metal texture on iPhone 11), S3 (Cardboard SDK + text sharpness on iPhone 11), S4 (transport latency), S5 (window resize reflow). See `docs/roadmap.md`.
+5. Then Phase 1: foundations (proto, framing, mock host, desktop simulator).
 
 ## Conventions
 

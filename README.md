@@ -2,7 +2,7 @@
 
 A visionOS-inspired spatial OS for phones in Cardboard-style VR viewers, with your Mac as the host.
 
-> **Status:** planning. No code yet. These docs capture the design so far.
+> **Status:** design complete (decisions D1–D90); spikes next. See the [roadmap](docs/roadmap.md) for v1 scope.
 
 ## The idea
 
@@ -25,9 +25,14 @@ The result: crisp text even on low-resolution phones, tiny bandwidth, gaze targe
 | [Interaction](docs/interaction.md) | Gaze and dwell, dock tools, physical buttons, Mac headset input mode |
 | [Action router](docs/action-router.md) | Turning phone actions into real effects on the Mac |
 | [Cross-cutting](docs/cross-cutting.md) | Pairing, security, performance targets, testing, platforms |
+| [Standalone](docs/standalone.md) | One OS with window sources; Home and Cinema in v1 |
 | [Semantic streaming](docs/semantic-streaming.md) | Rebuilding Mac UI from the accessibility tree, in detail |
 | [Roadmap](docs/roadmap.md) | De-risking spikes, phases, exit criteria, risks |
 | [Decisions](docs/decisions.md) | What's decided, what's proposed, open questions |
+
+## What it can't do
+
+MACLand can't run other installed phone apps inside the headset, on iOS or Android: the platforms don't allow it. Without a Mac, it runs its own built-in apps (Home and Cinema in v1).
 
 ## First target hardware
 

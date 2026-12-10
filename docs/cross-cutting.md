@@ -68,4 +68,4 @@ Acceptance criteria for v1:
 | Minimum versions | **iOS 17+** (iPhone 11 is supported through iOS 27), **Android 10+ / API 29** (thermal status API), **macOS 14+** |
 | Distribution | Host: notarized GitHub releases + Homebrew cask. iOS: TestFlight. Android: GitHub release APKs, F-Droid later (confirms P7). Notarization and TestFlight need the paid Apple Developer account; until then, build from source. |
 | Names | **MACLand** (phone), **MACLand Host** (Mac) |
-| v1 scope | **Mac-linked**, plus phone-side basics (pairing, settings, environments). Standalone mode scope: see [standalone.md](standalone.md) once decided. |
+| v1 scope | **Mac-linked, plus Home and Cinema** (D86, see [standalone.md](standalone.md) and [roadmap.md](roadmap.md)). |

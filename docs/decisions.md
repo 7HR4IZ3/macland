@@ -133,7 +133,18 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 | D81 | **Performance targets** table in cross-cutting.md is the v1 acceptance criteria. |
 | D82 | **Testing:** mock host and client, JVM unit tests, golden protocol fixtures + decoder fuzzing, SwiftUI test app run locally, screenshot tests, device thermal soak, desktop simulator. |
 | D83 | **Confirms P1, P2, P6, P7:** iOS first, Swift host, **Apache-2.0**, notarized releases + Homebrew / TestFlight / APKs. |
-| D84 | **Minimums iOS 17, Android 10 (API 29), macOS 14**; names MACLand / MACLand Host; v1 Mac-linked plus phone basics (standalone scope under discussion). |
+| D84 | **Minimums iOS 17, Android 10 (API 29), macOS 14**; names MACLand / MACLand Host. *(v1 scope amended by D86: Mac-linked plus Home and Cinema.)* |
+
+### Standalone mode ([standalone.md](standalone.md)), decided 2026-12-10
+
+| # | Decision |
+| --- | --- |
+| D85 | **One OS with window sources** (Mac host, built-in apps, web); built-in apps use the same node model, so standalone isn't a separate mode and Mac windows join the same space. |
+| D86 | **Built-in apps:** Home and **Cinema in v1**; Browser and Files in v1.x; small utilities later. *(Amends D84: v1 is Mac-linked plus Home and Cinema.)* |
+| D87 | **Semantic browser** (v1.x): hidden WebView, extracted page tree, native rendering, pixel fallback. |
+| D88 | *Later:* community spatial apps (HTML/JS with a manifest). |
+| D89 | **Interruptions** (calls, alerts) handled with a "take off the viewer" state; phone notifications mirrored on Android only. |
+| D90 | **Stated plainly:** MACLand can't run other installed phone apps in the headset on either platform. |
 
 ## Proposed (not yet confirmed)
 
@@ -151,6 +162,6 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 
 - ~~License choice~~ → Apache-2.0 (D83)
 - ~~Minimum iOS / Android versions~~ → iOS 17, Android 10, macOS 14 (D84)
-- Standalone (no Mac) mode: scope under discussion (D84)
+- ~~Standalone (no Mac) mode~~ → Home and Cinema in v1 (D85–D90)
 - Which viewer(s) to treat as reference hardware? (prefer a head strap and a camera cutout)
 - ~~Names~~ → MACLand / MACLand Host (D84)

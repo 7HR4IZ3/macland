@@ -1,5 +1,7 @@
 # Architecture
 
+> **Overview from the first planning pass.** Each part has since been decided in detail: [data model](data-model.md), [capture](capture.md), [channels](channels.md), [scene and layout](scene-layout.md), [rendering](rendering.md), [interaction](interaction.md), [action router](action-router.md), [cross-cutting](cross-cutting.md), [standalone](standalone.md). Where they differ, those docs win.
+
 ## Overview
 
 ```
