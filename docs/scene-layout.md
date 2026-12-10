@@ -29,10 +29,10 @@ Measured with `tools/reflow-check` on the dev Mac (M1 Air, macOS 27): each app's
 | System Settings | 736 pt, fixed | n/a | Can't be resized; 736 pt is already close to the budget. |
 | Slack | 668 pt | **Poor** | Doesn't reflow: the message pane is cut off at the right even at 800 pt. Chromium reports clipped frames, so AX shows no overflow; only a screenshot reveals it. |
 
-- **Apps set their own minimum width**, often above 600 pt. The host should ask for the budget and accept whatever frame the window reports (P8).
-- **Toolbar controls leave the AX tree** as a window narrows: they move into a "more toolbar items" `AXPopUpButton` (Finder 15 → 6 controls, Xcode 41 → 31, Notes 16 → 12, Safari 15 → 12). Pressing it opens an `AXMenu` with the hidden items and their submenus, so the host can stream them as a menu (P10).
+- **Apps set their own minimum width**, often above 600 pt. The host should ask for the budget and accept whatever frame the window reports (D127).
+- **Toolbar controls leave the AX tree** as a window narrows: they move into a "more toolbar items" `AXPopUpButton` (Finder 15 → 6 controls, Xcode 41 → 31, Notes 16 → 12, Safari 15 → 12). Pressing it opens an `AXMenu` with the hidden items and their submenus, so the host can stream them as a menu (D129).
 - **Resizing is fast; settling isn't always.** The `AXSize` call returns in 1–185 ms; the tree settles in 0.25–0.9 s for native apps and Slack, and 2–3 s for Safari while the page re-lays-out. Xcode once returned a timeout (`-25204` at a 1 s limit) and resized anyway. Treat the post-resize tree as a fresh snapshot after settling.
-- **Some apps don't reflow** (Slack, and Xcode below ~600 pt): they need the per-app opt-out (P9), a wider budget, or a hidden sidebar.
+- **Some apps don't reflow** (Slack, and Xcode below ~600 pt): they need the per-app opt-out (D128), a wider budget, or a hidden sidebar.
 
 ## Units and comfort numbers (D37)
 

@@ -203,6 +203,9 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 | D124 | **Wake Mac** via Wake-on-LAN (addresses in `Welcome.wake_macs`); a locked Mac can't be unlocked from the headset. |
 | D125 | **Reconnect:** invisible under 1 s, ring at 1–3 s, text at 3–15 s, Retry / Go to Home card after 15 s; windows undim in place. |
 | D126 | **Phone conditions:** heat steps down silently and warns only at critical; battery banners at 15% and 5%; recenter hint on drift. |
+| D127 | **Resize to `max(budget, the app's minimum)`, then accept what the window reports** (refines D38). From spike S5. |
+| D128 | **Default the resize opt-out (D38) to on for apps that don't reflow**, starting with Slack; ship a small built-in list, and let the user change it per app. From spike S5. |
+| D129 | **Treat a toolbar's "more toolbar items" button as a menu source.** When a window is narrowed, read the overflow menu's items and stream them as the overflowed controls. From spike S5. |
 
 ## Proposed (not yet confirmed)
 
@@ -215,9 +218,9 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 | P5 | ~~Faithful mode before spatial mode~~ → decided, see D43 | |
 | P6 | ~~Apache-2.0 license~~ → decided, see D83 | |
 | P7 | ~~Host outside the App Store~~ → decided, see D83 | |
-| P8 | **Resize to `max(budget, the app's minimum)`, then accept what the window reports** (refines D38). | S5: most apps enforce a minimum width above 600 pt (Notes 701, Slack 668, Safari 574, Finder 516; System Settings can't be resized at all). The window's actual frame after the resize is the truth. |
-| P9 | **Default the resize opt-out (D38) to on for apps that don't reflow**, starting with Slack; ship a small built-in list, and let the user change it per app. | S5: Slack cuts its message pane off at the right even at 800 pt, and Chromium reports clipped frames, so the host can't detect the cut from AX. Xcode clips its navigator below ~600 pt. |
-| P10 | **Treat a toolbar's "more toolbar items" button as a menu source.** When a window is narrowed, read the overflow menu's items and stream them as the overflowed controls. | S5: narrowing drops toolbar controls from the AX tree (Finder 15 → 6, Xcode 41 → 31). The overflow button (`AXPopUpButton`, "more toolbar items") opens an `AXMenu` with the hidden items and their submenus. |
+| P8 | ~~Resize to `max(budget, the app's minimum)`, then accept what the window reports~~ → decided, see D127 | |
+| P9 | ~~Default the resize opt-out (D38) to on for apps that don't reflow~~ → decided, see D128 | |
+| P10 | ~~Treat a toolbar's "more toolbar items" button as a menu source~~ → decided, see D129 | |
 
 ## Open questions
 
