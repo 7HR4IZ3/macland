@@ -110,6 +110,20 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 
 **Amended by this part:** D46 (the focus lens opens from the Lens tool or pinch-spread, not a 1 s dwell-hold); D40 (control center opens by looking up; no viewer-button long-press).
 
+### Action router ([action-router.md](action-router.md)), decided 2026-12-10
+
+| # | Decision |
+| --- | --- |
+| D70 | **Resolve targets through the ID map**, re-match stale references, reply `target_gone` rather than guess. |
+| D71 | **AX actions first**, with the fallback order in action-router.md; synthesized events last. |
+| D72 | **Synthesized events only on visible, unobstructed elements** (raise first); restore the cursor; tag our own events; log every fallback. |
+| D73 | **Minimal Mac focus changes:** presses don't activate the app; only text focus and fallbacks do. |
+| D74 | **Actions share each app's queue**, in order, ahead of background reads. |
+| D75 | **Immediate acks** with the error mapping (`ok`, `busy`, `target_gone`, `error(reason)`). |
+| D76 | **Original window frames saved to disk** and restored (leaving full detail, disconnect, quit, next launch after a crash). |
+| D77 | **Safety:** ~20 actions/s per app, excluded apps, keystrokes only for secure fields, second check on destructive labels. |
+| D78 | *Later:* drag between apps. |
+
 ## Proposed (not yet confirmed)
 
 | # | Proposal | Why |

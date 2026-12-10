@@ -45,7 +45,8 @@ The owner is going through the system part by part, in this order, deciding each
 - **4. Scene and layout: decided** → `docs/scene-layout.md` (D37–D46). Legibility drives layout (~10 px/degree on iPhone 11): host resizes Mac windows so apps reflow, spatial split, focus lens. **Two kinds of space:** world layer (windows, launcher) stays put; user layer (dock, keyboard, notifications, control center) follows the user with lazy follow; only the reticle is head-locked.
 - **5. Rendering: decided** → `docs/rendering.md` (D47–D55). Thin Metal/GLES renderers, panels redrawn only on change, Cardboard SDK at ~1.3× eye resolution (direct panel distortion as upgrade), pre-blurred skybox glass, thermal step-down that never drops frame rate. **v1 is skybox-only; passthrough comes later.**
 - **6. Sensors and interaction: decided** → `docs/interaction.md` (D56–D69). **Gaze + dwell is the primary input**; no Cardboard viewer button. Built-in actions (double-dwell to open, edge scroll, grab bars) plus dock tools (Select, Scroll, Move, Menu, Keyboard, Pause, More). Optional clickers/volume keys; **volume up+down = recenter**. **Headset input mode:** the Mac host locks the mouse and the Mac trackpad/keyboard control the headset. Pinch, voice and head gestures later.
-- **7. Action router: next.**
+- **7. Action router: decided** → `docs/action-router.md` (D70–D78). Resolve via ID map (`target_gone` rather than guess), AX actions first with synthesized events as last resort on visible elements only, minimal Mac focus changes, per-app queues, immediate acks, window frames saved to disk and restored, rate limits and destructive-action checks.
+- **8. Cross-cutting: next** (pairing, security, performance targets, testing, plus the remaining proposals and open questions in decisions.md).
 
 ## Next steps, in order
 
