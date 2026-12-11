@@ -204,7 +204,8 @@ enum StyleReader {
         let rgb: [CGFloat] = comps.count >= 3 ? Array(comps.prefix(3)) : [comps[0], comps[0], comps[0]]
         let a = comps.last ?? 1
         func b(_ x: CGFloat) -> UInt32 { UInt32((min(max(x, 0), 1) * 255).rounded()) }
-        return b(rgb[0]) << 24 | b(rgb[1]) << 16 | b(rgb[2]) << 8 | b(a)
+        let r: UInt32 = b(rgb[0]) << 24, g: UInt32 = b(rgb[1]) << 16, bl: UInt32 = b(rgb[2]) << 8
+        return r | g | bl | b(a)
     }
 
     /// The label colour of the current appearance, for text that has no colour attribute.

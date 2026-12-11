@@ -141,7 +141,11 @@ final class Probe {
         // reached the client before it.
         _ = wait(5, until: { nodes.values.contains { $0.hasStyle } })
         let (styled, missing, known, knownFonts) = queue.sync { () -> (Int, Int, Int, Int) in
-            let used = nodes.values.flatMap { n in (n.hasStyle ? [n.style] : []) + n.runs.map(\.style) }.filter { $0 != 0 }
+            var used: [UInt32] = []
+            for n in nodes.values {
+                if n.hasStyle && n.style != 0 { used.append(n.style) }
+                for r in n.runs where r.style != 0 { used.append(r.style) }
+            }
             let missingFonts = styles.values.filter { fonts[$0.font] == nil }.count
             return (nodes.values.filter { $0.hasStyle && $0.style != 0 }.count, used.filter { styles[$0] == nil }.count + missingFonts, styles.count, fonts.count)
         }

@@ -30,7 +30,9 @@ public struct PixelImage: @unchecked Sendable {
     /// RGBA at a pixel (from BGRA).
     func rgba(_ x: Int, _ y: Int, _ p: UnsafeRawBufferPointer) -> UInt32 {
         let i = y * bytesPerRow + x * 4
-        return UInt32(p[i + 2]) << 24 | UInt32(p[i + 1]) << 16 | UInt32(p[i]) << 8 | UInt32(p[i + 3])
+        let r: UInt32 = UInt32(p[i + 2]) << 24, g: UInt32 = UInt32(p[i + 1]) << 16
+        let b: UInt32 = UInt32(p[i]) << 8, a: UInt32 = UInt32(p[i + 3])
+        return r | g | b | a
     }
 }
 
@@ -114,7 +116,9 @@ public enum PixelSampler {
             var x = r.x0 + step / 2
             while x < r.x1 {
                 let c = img.rgba(x, y, p)
-                let key = (c >> 27) << 15 | ((c >> 19) & 31) << 10 | ((c >> 11) & 31) << 5 | ((c >> 3) & 31)
+                let kr: UInt32 = (c >> 27) << 15, kg: UInt32 = ((c >> 19) & 31) << 10
+                let kb: UInt32 = ((c >> 11) & 31) << 5, ka: UInt32 = (c >> 3) & 31
+                let key: UInt32 = kr | kg | kb | ka
                 var e = bins[key] ?? (0, 0, 0, 0, 0)
                 e.n += 1; e.r += Int(c >> 24); e.g += Int((c >> 16) & 255); e.b += Int((c >> 8) & 255); e.a += Int(c & 255)
                 bins[key] = e
@@ -125,11 +129,17 @@ public enum PixelSampler {
         }
         guard total >= 4, let top = bins.values.max(by: { $0.n < $1.n }), top.n * 5 >= total * 2 else { return nil }
         func avg(_ v: Int) -> UInt32 { UInt32((Double(v) / Double(top.n)).rounded()) }
-        return avg(top.r) << 24 | avg(top.g) << 16 | avg(top.b) << 8 | max(1, avg(top.a))
+        let cr: UInt32 = avg(top.r) << 24, cg: UInt32 = avg(top.g) << 16, cb: UInt32 = avg(top.b) << 8
+        return cr | cg | cb | max(1, avg(top.a))
     }
 
     static func close(_ a: UInt32, _ b: UInt32) -> Bool {
-        (0..<4).allSatisfy { i in abs(Int((a >> (i * 8)) & 255) - Int((b >> (i * 8)) & 255)) <= 6 }
+        for i in 0..<4 {
+            let shift = UInt32(i * 8)
+            let x = Int((a >> shift) & 255), y = Int((b >> shift) & 255)
+            if abs(x - y) > 6 { return false }
+        }
+        return true
     }
 
     /// Cuts `rect` out, hashes its pixels (SHA-256 of the top 5 bits per channel, first 16 bytes) and
