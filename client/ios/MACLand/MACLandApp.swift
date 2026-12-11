@@ -1,5 +1,6 @@
-// MACLand iOS client. For now its only screen is the spike S2 bench (Compose panels in Metal);
-// the headset shell replaces it in Phase 4.
+// MACLand iOS client. For now it runs the spike benches: S3 (Cardboard stereo + text panels) by
+// default, S2 (Compose panels in Metal) when launched with the argument "S2". The headset shell
+// replaces them in Phase 4.
 
 import MetalKit
 import SwiftUI
@@ -7,43 +8,79 @@ import SwiftUI
 @main
 struct MACLandApp: App {
     var body: some Scene {
-        WindowGroup { S2Screen().ignoresSafeArea() }
+        WindowGroup { BenchScreen().ignoresSafeArea().statusBarHidden() }
     }
 }
 
-final class S2Status: ObservableObject {
+/// A spike renderer the screen can host.
+protocol BenchRenderer: MTKViewDelegate {
+    var onStatus: (String) -> Void { get set }
+    func tap()
+    func recenter()
+    func scanViewer()
+}
+
+extension BenchRenderer {
+    func tap() {}
+    func recenter() {}
+    func scanViewer() {}
+}
+
+final class BenchStatus: ObservableObject {
     @Published var text = "Starting…"
 }
 
-struct S2Screen: View {
-    @StateObject private var status = S2Status()
+final class BenchHolder: ObservableObject {
+    var renderer: BenchRenderer?
+}
+
+struct BenchScreen: View {
+    @StateObject private var status = BenchStatus()
+    @StateObject private var holder = BenchHolder()
+    private let isS3 = !ProcessInfo.processInfo.arguments.contains("S2")
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            MetalView(status: status)
-            Text(status.text)
-                .font(.system(size: 9, design: .monospaced))
-                .foregroundStyle(.white)
-                .padding(6)
-                .background(.black.opacity(0.6))
+        ZStack {
+            MetalView(status: status, holder: holder, isS3: isS3)
+                .contentShape(Rectangle())
+                .onTapGesture { holder.renderer?.tap() }
+            if isS3 {
+                // Cardboard-style controls on the divider between the eyes.
+                VStack {
+                    Button { holder.renderer?.scanViewer() } label: { Image(systemName: "qrcode.viewfinder") }
+                    Spacer()
+                    Button { holder.renderer?.recenter() } label: { Image(systemName: "scope") }
+                }
+                .font(.system(size: 18))
+                .foregroundStyle(.white.opacity(0.7))
+                .padding(.vertical, 10)
+            }
+            VStack {
+                Spacer()
+                Text(status.text)
+                    .font(.system(size: 8, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .padding(.bottom, isS3 ? 2 : 6)
+            }
         }
+        .background(.black)
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
     }
 }
 
 struct MetalView: UIViewRepresentable {
-    let status: S2Status
-
-    final class Coordinator { var renderer: S2Renderer? }
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    let status: BenchStatus
+    let holder: BenchHolder
+    let isS3: Bool
 
     func makeUIView(context: Context) -> MTKView {
         let view = MTKView()
         view.colorPixelFormat = .bgra8Unorm
-        if let renderer = S2Renderer(view: view) {
+        let renderer: BenchRenderer? = isS3 ? S3Renderer(view: view) : S2Renderer(view: view)
+        if var renderer {
             renderer.onStatus = { text in DispatchQueue.main.async { status.text = text } }
             view.delegate = renderer
-            context.coordinator.renderer = renderer
+            holder.renderer = renderer
         } else {
             status.text = "Metal setup failed"
         }

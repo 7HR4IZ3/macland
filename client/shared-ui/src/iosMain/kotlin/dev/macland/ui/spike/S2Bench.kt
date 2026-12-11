@@ -36,7 +36,7 @@ private val titles = listOf(
 )
 
 @Composable
-private fun BenchWindow(index: Int, tick: Int) {
+internal fun BenchWindow(index: Int, tick: Int) {
     val ids = IdGen()
     val selectedFolder = (tick / 30) % folders.size
     val selectedNote = (tick / 6) % titles.size

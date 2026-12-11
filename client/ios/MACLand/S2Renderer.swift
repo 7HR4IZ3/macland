@@ -16,7 +16,7 @@ struct Scenario {
     var name: String { "\(panels) panels, \(changing) changing every frame" }
 }
 
-final class S2Renderer: NSObject, MTKViewDelegate {
+final class S2Renderer: NSObject, MTKViewDelegate, BenchRenderer {
     let device: MTLDevice
     let queue: MTLCommandQueue
     let pipeline: MTLRenderPipelineState
