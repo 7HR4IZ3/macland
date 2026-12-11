@@ -1,6 +1,7 @@
 package dev.macland.sim
 
 import dev.macland.core.protocol.ProtocolException
+import dev.macland.core.session.ClientAuth
 import dev.macland.core.session.ClientConfig
 import dev.macland.core.session.ClientSession
 import dev.macland.core.session.SessionListener
@@ -8,6 +9,7 @@ import dev.macland.core.session.SessionState
 import dev.macland.core.session.ViewNode
 import dev.macland.core.session.view
 import dev.macland.proto.v1.ActionType
+import dev.macland.proto.v1.AuthResult
 import java.net.InetSocketAddress
 import java.net.Socket
 import kotlin.concurrent.thread
@@ -26,9 +28,10 @@ data class SimState(
  * JVM transport for the shared ClientSession: a socket, a reader thread, a 20 Hz tick, and a reconnect loop.
  * All session access is under one lock (the shared logic itself is single-threaded, D100).
  */
-class Connection(private val host: String, private val port: Int, private val publish: (SimState) -> Unit) {
+class Connection(private val host: String, private val port: Int, private val creds: Credentials?, private val publish: (SimState) -> Unit) {
     private val lock = Object()
     private var session = ClientSession(ClientConfig(deviceId = "desktop-sim"))
+    private var pairing = false
     private var sock: Socket? = null
     private var state = SimState()
     @Volatile private var running = true
@@ -46,15 +49,22 @@ class Connection(private val host: String, private val port: Int, private val pu
     }
 
     private fun runOnce() {
-        val address = InetSocketAddress(host, port)   // outside apply: Socket has its own `port`
-        val s = Socket().apply { tcpNoDelay = true; connect(address, 3000) }
+        // With credentials: TLS pinned to the paired Mac (D33, D79). Without: plain TCP to the mock host.
+        val target = creds?.target
+        val address = if (target != null) InetSocketAddress(target.address, target.port) else InetSocketAddress(host, port)
+        val s = if (target != null) creds.tlsSocket(address, target.fingerprint, 3000) else Socket().apply { tcpNoDelay = true; connect(address, 3000) }
         synchronized(lock) {
             sock = s
-            session = ClientSession(ClientConfig(deviceId = "desktop-sim"))
+            val auth = creds?.auth()
+            pairing = auth is ClientAuth.Pair
+            session = ClientSession(ClientConfig(deviceId = creds?.deviceId ?: "desktop-sim", auth = auth, wallClockMs = { System.currentTimeMillis() }))
             session.listener = object : SessionListener {
                 override fun onWindows() = refresh()
                 override fun onWindowChanged(windowId: Int) = refresh()
-                override fun onStateChanged(state: SessionState) = refresh()
+                override fun onStateChanged(state: SessionState) {
+                    if (pairing && session.welcome?.auth == AuthResult.AUTH_RESULT_PAIRED) { pairing = false; creds?.pairingDone() }
+                    refresh()
+                }
                 override fun onRollback(seq: Int, windowId: Int, nodeId: Int) { state = state.copy(rollbackAt = state.rollbackAt + (windowId to now())) }
             }
             session.start(now()); flush()
@@ -67,7 +77,7 @@ class Connection(private val host: String, private val port: Int, private val pu
                 synchronized(lock) { session.receive(buf, now(), 0, n); flush() }
             }
         } catch (e: ProtocolException) { throw Exception("protocol error: ${e.message}") } finally { s.close(); synchronized(lock) { sock = null } }
-        throw Exception("host closed the connection")
+        throw Exception(synchronized(lock) { session.closeReason } ?: "host closed the connection")   // e.g. "not accepted by the Mac: …"
     }
 
     /** Sends an action (predicted locally at once, D32). */

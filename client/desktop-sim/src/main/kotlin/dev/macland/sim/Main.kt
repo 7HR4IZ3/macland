@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
+import dev.macland.core.session.PairingLink
+import kotlin.system.exitProcess
 import androidx.compose.ui.window.rememberWindowState
 import dev.macland.core.input.DwellEvent
 import dev.macland.core.input.DwellMachine
@@ -58,15 +60,23 @@ import kotlin.math.sin
  * window as a glass panel, and uses the mouse as the head: hovering is gaze, resting fills the dwell ring
  * and acts (shared DwellMachine), clicking acts at once like a clicker (D63), typing goes to the focused field.
  *
- * Usage: desktop-sim [--host 127.0.0.1] [--port 7420] [--screenshot out.png [--dwell-at x,y]]
+ * Usage: desktop-sim [--pair LINK | --mock] [--host 127.0.0.1] [--port 7420] [--screenshot out.png [--dwell-at x,y]]
+ * `--pair` pairs with the Mac in the link (`macland-host serve --pair` prints it); later runs connect to that Mac
+ * over pinned TLS. `--mock` (or no paired Mac) connects over plain TCP to the mock host.
  * `--dwell-at` rests the simulated gaze at a point for 1.2 s before the screenshot (end-to-end dwell check).
  */
 fun main(args: Array<String>) {
-    var host = "127.0.0.1"; var port = 7420; var shot: String? = null; var dwellAt: Offset? = null
+    var host: String? = null; var port = 7420; var shot: String? = null; var dwellAt: Offset? = null
+    var pair: String? = null; var mock = false
     var i = 0
-    while (i < args.size) { when (args[i]) { "--host" -> host = args[++i]; "--port" -> port = args[++i].toInt(); "--screenshot" -> shot = args[++i]; "--dwell-at" -> dwellAt = args[++i].split(",").let { Offset(it[0].toFloat(), it[1].toFloat()) } }; i++ }
+    while (i < args.size) { when (args[i]) { "--pair" -> pair = args[++i]; "--mock" -> mock = true; "--host" -> host = args[++i]; "--port" -> port = args[++i].toInt(); "--screenshot" -> shot = args[++i]; "--dwell-at" -> dwellAt = args[++i].split(",").let { Offset(it[0].toFloat(), it[1].toFloat()) } }; i++ }
     var latest by mutableStateOf(SimState())
-    val conn = Connection(host, port) { latest = it }
+    val creds = if (mock) null else Credentials()
+    if (pair != null) {
+        val link = PairingLink.parse(pair) ?: run { System.err.println("not a MACLand pairing link"); exitProcess(2) }
+        creds!!.startPairing(link, host)
+    }
+    val conn = Connection(host ?: "127.0.0.1", port, creds?.takeIf { it.target != null }) { latest = it }
     conn.start()
     if (shot != null) { screenshot(conn, { latest }, File(shot), dwellAt); return }
     application {

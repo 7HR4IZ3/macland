@@ -12,6 +12,9 @@ import dev.macland.core.protocol.ProtocolInfo
 import dev.macland.core.protocol.sendAction
 import dev.macland.core.protocol.sendControl
 import dev.macland.proto.v1.AckStatus
+import dev.macland.proto.v1.AuthResult
+import dev.macland.proto.v1.Pairing
+import okio.ByteString.Companion.toByteString
 import dev.macland.proto.v1.Action
 import dev.macland.proto.v1.ActionType
 import dev.macland.proto.v1.Capability
@@ -41,6 +44,10 @@ class ClientConfig(
     val locale: String = "en",
     /** Subscribe every visible window at full detail as soon as it's listed (the window manager will refine this). */
     val autoSubscribe: Boolean = true,
+    /** Pairing or signed device auth (D79); null only for the mock host, which doesn't check. */
+    val auth: ClientAuth? = null,
+    /** Wall clock (Unix ms) for the signed auth time; the session's own clock may be monotonic. */
+    val wallClockMs: () -> Long = { 0L },
 )
 
 interface SessionListener {
@@ -94,7 +101,17 @@ class ClientSession(
             max_texture_size = 4096,
             pixels_per_degree = config.pixelsPerDegree,
             locale = config.locale,
-        )))
+        ).withAuth()))
+    }
+
+    /** Adds pairing or a signature to the Hello (D79). */
+    private fun Hello.withAuth(): Hello = when (val a = config.auth) {
+        null -> this
+        is ClientAuth.Pair -> copy(pair = Pairing(secret = a.secret.toByteString(), public_key = a.publicKey.toByteString(), device_name = a.deviceName))
+        is ClientAuth.Signed -> {
+            val t = config.wallClockMs()
+            copy(auth_time_ms = t, auth_signature = a.sign(DeviceAuth.message(a.hostFingerprint, config.deviceId, t)).toByteString())
+        }
     }
 
     /** Feed bytes from the socket. A [dev.macland.core.protocol.ProtocolException] means: close the connection. */
@@ -115,7 +132,8 @@ class ClientSession(
         expired.forEach { rollback(it) }
     }
 
-    fun close(reason: String) { closeReason = reason; state = SessionState.CLOSED }
+    /** Closes the session; the first reason stays (a refused Hello is followed by a Goodbye that says less). */
+    fun close(reason: String) { if (state == SessionState.CLOSED) return; closeReason = reason; state = SessionState.CLOSED }
 
     // ---------- Actions ----------
 
@@ -204,6 +222,10 @@ class ClientSession(
         c.welcome?.let { w ->
             welcome = w
             if (w.update_needed != UpdateNeeded.UPDATE_NEEDED_NONE) { close("update needed: ${w.update_needed}"); return }
+            // The mock host leaves auth unset; the real host says OK or PAIRED, or why not (D79).
+            if (w.auth != AuthResult.AUTH_RESULT_UNSPECIFIED && w.auth != AuthResult.AUTH_RESULT_OK && w.auth != AuthResult.AUTH_RESULT_PAIRED) {
+                close("not accepted by the Mac: ${w.auth}"); return
+            }
             lastPongMs = nowMs
             state = SessionState.CONNECTED
         }

@@ -237,6 +237,7 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 | P16 | ~~Keep eye images at 1.3×~~ → decided with a quality setting, see D135 | |
 | P17 | ~~Generic wide profile when the viewer QR is skipped~~ → decided with a viewer setting, see D136 | |
 | P18 | **An action that times out acks `ok`, not `busy`** (refines D75). The AX call returned `cannotComplete` after ≈ 1 s, but the action usually still happens; the after-action checks and the 350 ms ack patch then show the real state, so the client ends up correct either way, without flashing an error or rolling back a press that worked. | Phase 2: Calculator's All Clear blocked > 1 s and took effect; `busy` made the client roll back a press that had worked. |
+| P19 | **Pairing details** (refines D79). The QR holds a `macland://pair` link (addresses, port, certificate fingerprint, 16-byte one-time secret, 2 min). The phone's first Hello carries the secret and its P-256 public key; later Hellos are **signed** over a message that binds the host fingerprint, device ID and time (±5 min, replay cache) instead of using TLS client certificates. **The 6-digit fallback waits for a PAKE**, since a code without the pin can be brute-forced offline by someone in the middle. | Phase 2: implemented and checked end to end with `serve --pair`, the probe and `desktop-sim --pair` (paired, signed reconnect, wrong pin refused in TLS, reused secret refused). |
 
 ## Open questions
 

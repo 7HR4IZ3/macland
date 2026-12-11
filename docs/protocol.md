@@ -63,6 +63,7 @@ Notes:
 - **`Patch.acked_seqs`** tells the client which actions a patch confirms, so predictions (D32) are replaced exactly.
 - **Ack statuses:** `OK`, `BUSY`, `TARGET_GONE`, `NEEDS_CONFIRM`, `UNSUPPORTED`, `RATE_LIMITED`, `EXCLUDED`, `ERROR`.
 - **Pings** carry the client's latest revision per window (D30).
+- **Pairing and device auth (D79, P19):** `Hello.pair` (secret, device public key, device name) on the first connection; afterwards `Hello.auth_time_ms` + `Hello.auth_signature`. `Welcome.auth` (`AuthResult`) answers `OK`, `PAIRED`, `UNPAIRED`, `BAD_SECRET` or `BAD_SIGNATURE`. Details in [cross-cutting.md](cross-cutting.md#pairing-d79).
 - **Planned for Phase 2: the panel budget.** The host resizes windows to the client's budget (D38/D127), which changes with Settings → Text size (D134). `Hello` gains the budget in points, and a control-lane message updates it during a session so windows reflow without reconnecting. It's added as new fields, so it's a minor version change (D96).
 
 ## Versioning (D96)
