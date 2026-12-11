@@ -75,6 +75,18 @@ public final class HostCore: ServerDelegate {
         var pixelsPerPoint: [ObjectIdentifier: Float] = [:]
         let pixelQueue: DispatchQueue
         let pixels = PixelState()
+        /// Resume (D33): tokens of dropped sessions that had this window (until they expire), and the
+        /// last few seconds of patches, which a resumed client gets instead of a snapshot.
+        var parked: [Data: Date] = [:]
+        var recent = PatchRing()
+        var idle: Bool { subscribers.isEmpty && parked.isEmpty }
+
+        /// Sends a patch to the subscribers and keeps it for resumes.
+        func publish(_ p: MLPatch) {
+            recent.append(p)
+            subscribers.forEach { $0.send(patch: p) }
+        }
+
         init(info: MLWindowInfo) {
             self.info = info; tracker = WindowTracker(windowID: info.windowID)
             pixelQueue = DispatchQueue(label: "dev.macland.pixels.\(info.windowID)", qos: .utility)
@@ -130,7 +142,7 @@ public final class HostCore: ServerDelegate {
         }
         try server.start(port: options.port, advertise: options.advertise)
         queue.sync { refreshWindows() }
-        every(1.0) { [weak self] in self?.refreshWindows() }
+        every(1.0) { [weak self] in self?.refreshWindows(); self?.expireParked() }
         every(options.backgroundCheck) { [weak self] in self?.backgroundCheck() }
     }
 
@@ -187,7 +199,7 @@ public final class HostCore: ServerDelegate {
         if sub.detail == .off {
             captures[windowID]?.subscribers.removeAll { $0 === s }
             captures[windowID]?.pixelsPerPoint[ObjectIdentifier(s)] = nil
-            if captures[windowID]?.subscribers.isEmpty == true { captures[windowID] = nil }
+            if captures[windowID]?.idle == true { captures[windowID] = nil }
             return
         }
         guard let info = windows[windowID], !info.excluded else { return }
@@ -205,11 +217,45 @@ public final class HostCore: ServerDelegate {
         if let snap = captures[windowID]?.tracker.snapshot() { s.send(snapshot: snap) }
     }
 
+    /// A dropped session that can be resumed keeps its windows captured (D33), so revisions carry on.
     public func sessionClosed(_ s: Session) {
-        for (id, c) in captures {
+        let until = Date().addingTimeInterval(ResumeStore.lifetime)
+        for (id, c) in captures where c.subscribers.contains(where: { $0 === s }) {
             c.subscribers.removeAll { $0 === s }
             c.pixelsPerPoint[ObjectIdentifier(s)] = nil
-            if c.subscribers.isEmpty { captures[id] = nil }
+            if let token = s.parkedAs { c.parked[token] = until }
+            if c.idle { captures[id] = nil }
+        }
+    }
+
+    public func session(_ s: Session, resume sub: MLSubscribe, clientRev: UInt32?, token: Data) {
+        let windowID = sub.windowID
+        guard let c = captures[windowID] else {   // no longer captured: a snapshot
+            if options.verbose { log("window \(windowID): resumed, but no longer captured") }
+            session(s, subscribe: sub); return
+        }
+        c.parked[token] = nil
+        guard windows[windowID]?.excluded == false else { if c.idle { captures[windowID] = nil }; return }
+        if !c.subscribers.contains(where: { $0 === s }) { c.subscribers.append(s) }
+        c.pixelsPerPoint[ObjectIdentifier(s)] = sub.pixelsPerPoint
+        if let rev = clientRev, let patches = c.recent.patches(from: rev, to: c.tracker.rev) {
+            patches.forEach { s.send(patch: $0) }
+            if options.verbose { log("window \(windowID): resumed at rev \(rev), \(patches.count) patches replayed") }
+        } else if let snap = c.tracker.snapshot() {
+            s.send(snapshot: snap)
+            if options.verbose { log("window \(windowID): resumed with a snapshot (gap not covered)") }
+        } else {
+            read(windowID)
+        }
+        startPixels(c)
+    }
+
+    /// Forgets dropped sessions after ResumeStore.lifetime, and the windows only they kept captured.
+    func expireParked(now: Date = Date()) {
+        server.resume.expire(now: now)
+        for (id, c) in captures where !c.parked.isEmpty {
+            c.parked = c.parked.filter { $0.value > now }
+            if c.idle { captures[id] = nil }
         }
     }
 
@@ -336,7 +382,7 @@ public final class HostCore: ServerDelegate {
         var p = c.tracker.emptyPatch()
         p.ackedSeqs = c.pendingAcks
         c.pendingAcks.removeAll()
-        c.subscribers.forEach { $0.send(patch: p) }
+        c.publish(p)
     }
 
     private func finished(_ windowID: UInt32, element: AXUIElement?, result: ReadResult) {
@@ -376,6 +422,7 @@ public final class HostCore: ServerDelegate {
                 break
             case .snapshot:
                 c.pendingAcks.removeAll()   // a snapshot contains the effects
+                c.recent.clear()        // and older patches can't be replayed onto it
                 if let snap = c.tracker.snapshot() { c.subscribers.forEach { $0.send(snapshot: snap) } }
                 if options.verbose { log(String(format: "window %d: snapshot, %d nodes, %.0f ms", windowID, tree.count, stats.ms)) }
                 updateTitle(windowID, tree)
@@ -383,7 +430,7 @@ public final class HostCore: ServerDelegate {
             case .patch(var p):
                 p.ackedSeqs = c.pendingAcks
                 c.pendingAcks.removeAll()
-                c.subscribers.forEach { $0.send(patch: p) }
+                c.publish(p)
                 if options.verbose {
                     let styles = stats.styleReads > 0 ? String(format: " (%d style reads, %.0f ms)", stats.styleReads, stats.styleMs) : ""
                     let kind = subtree ? String(format: " (subtree read, %d elements)", stats.elements) : ""
@@ -435,7 +482,7 @@ public final class HostCore: ServerDelegate {
         let ms = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
         queue.async { [weak self, weak c] in
             guard let self, let c, self.captures[c.info.windowID] === c, let p = c.tracker.setPixels(fields) else { return }
-            c.subscribers.forEach { $0.send(patch: p) }
+            c.publish(p)
             if self.options.verbose {
                 let icons = fields.values.filter { !$0.icon.isEmpty }.count, fills = fields.values.filter { $0.fill != 0 }.count
                 self.log(String(format: "window %d: rev %d, pixels: %d updates (%d fills, %d patches; %d blobs, %d KB), %.1f ms",

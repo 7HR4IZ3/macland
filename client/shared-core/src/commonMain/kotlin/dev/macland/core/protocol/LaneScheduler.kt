@@ -50,6 +50,9 @@ class LaneScheduler(private val maxChunk: Int = ProtocolInfo.MAX_CHUNK_BYTES) {
     }
 
     fun queuedBytes(lane: Lane): Long = queuedBytes[lane.ordinal]
+
+    /** Drops everything queued (a new connection starts with a clean stream). */
+    fun clear() { queues.forEach { it.clear() }; queuedBytes.fill(0) }
     val isEmpty: Boolean get() = queues.all { it.isEmpty() }
 
     /** Encodes and removes everything queued, in priority order (convenient for blocking writers). */

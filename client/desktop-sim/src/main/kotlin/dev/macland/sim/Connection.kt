@@ -30,21 +30,63 @@ data class SimState(
  */
 class Connection(private val host: String, private val port: Int, private val creds: Credentials?, private val publish: (SimState) -> Unit) {
     private val lock = Object()
-    private var session = ClientSession(ClientConfig(deviceId = "desktop-sim"))
+    /** One session for the whole run: a reconnect resumes it (D33). */
+    private val session = ClientSession(ClientConfig(deviceId = creds?.deviceId ?: "desktop-sim", wallClockMs = { System.currentTimeMillis() }))
     private var pairing = false
+    /** Test hook: drop the connection once at this time (ms since start), to check resume. */
+    @Volatile var dropAtMs: Long? = null
+    /** …and stay offline this long before reconnecting. */
+    @Volatile var dropForMs = 0L
+    @Volatile private var offlineUntil = 0L
+    private val started = System.currentTimeMillis()
+
+    init {
+        session.listener = object : SessionListener {
+            override fun onWindows() = refresh()
+            override fun onWindowChanged(windowId: Int) = refresh()
+            override fun onStateChanged(state: SessionState) {
+                if (state == SessionState.CONNECTED && session.welcome != null && pendingWelcome) {
+                    pendingWelcome = false
+                    println(if (session.resumed) "resumed the session" else "new session")
+                    if (pairing && session.welcome?.auth == AuthResult.AUTH_RESULT_PAIRED) { pairing = false; creds?.pairingDone() }
+                }
+                refresh()
+            }
+            override fun onRollback(seq: Int, windowId: Int, nodeId: Int) { state = state.copy(rollbackAt = state.rollbackAt + (windowId to now())) }
+        }
+    }
+    private var pendingWelcome = false
     private var sock: Socket? = null
     private var state = SimState()
     @Volatile private var running = true
 
     fun start() {
         thread(name = "sim-net", isDaemon = true) {
+            // Reconnect quickly first, so short drops stay invisible (D121), then back off to 2 s.
+            var delay = 100L
             while (running) {
-                try { runOnce() } catch (e: Exception) { update { copy(status = "Disconnected: ${e.message ?: e::class.simpleName} · retrying", connected = false) } }
-                Thread.sleep(2000)
+                while (now() < offlineUntil) Thread.sleep(20)
+                val t0 = now()
+                try { runOnce() } catch (e: Exception) {
+                    val spent = synchronized(lock) { session.welcome?.auth == AuthResult.AUTH_RESULT_BAD_SECRET && creds?.pairingRefused() == true }
+                    if (spent) println("pairing link refused, but this Mac is already paired: using the saved pairing")
+                    update { copy(status = "Disconnected: ${e.message ?: e::class.simpleName} · retrying", connected = false) }
+                }
+                if (now() - t0 > 5000) delay = 100L
+                Thread.sleep(delay)
+                delay = (delay * 2).coerceAtMost(2000)
             }
         }
         thread(name = "sim-tick", isDaemon = true) {
-            while (running) { Thread.sleep(50); synchronized(lock) { session.tick(now()); flush() } }
+            while (running) {
+                Thread.sleep(50)
+                synchronized(lock) {
+                    session.tick(now()); flush()
+                    // No pong for 3 s (D34): the link is likely dead; reconnect instead of waiting for TCP.
+                    val drop = dropAtMs?.let { now() - started >= it } == true
+                    if (session.state == SessionState.STALLED || drop) { if (drop) { dropAtMs = null; offlineUntil = now() + dropForMs; println("dropping the connection for $dropForMs ms (test)") }; sock?.close() }
+                }
+            }
         }
     }
 
@@ -55,18 +97,9 @@ class Connection(private val host: String, private val port: Int, private val cr
         val s = if (target != null) creds.tlsSocket(address, target.fingerprint, 3000) else Socket().apply { tcpNoDelay = true; connect(address, 3000) }
         synchronized(lock) {
             sock = s
-            val auth = creds?.auth()
-            pairing = auth is ClientAuth.Pair
-            session = ClientSession(ClientConfig(deviceId = creds?.deviceId ?: "desktop-sim", auth = auth, wallClockMs = { System.currentTimeMillis() }))
-            session.listener = object : SessionListener {
-                override fun onWindows() = refresh()
-                override fun onWindowChanged(windowId: Int) = refresh()
-                override fun onStateChanged(state: SessionState) {
-                    if (pairing && session.welcome?.auth == AuthResult.AUTH_RESULT_PAIRED) { pairing = false; creds?.pairingDone() }
-                    refresh()
-                }
-                override fun onRollback(seq: Int, windowId: Int, nodeId: Int) { state = state.copy(rollbackAt = state.rollbackAt + (windowId to now())) }
-            }
+            session.auth = creds?.auth()
+            pairing = session.auth is ClientAuth.Pair
+            pendingWelcome = true
             session.start(now()); flush()
         }
         val buf = ByteArray(64 * 1024)

@@ -13,7 +13,9 @@ import dev.macland.core.protocol.sendAction
 import dev.macland.core.protocol.sendControl
 import dev.macland.proto.v1.AckStatus
 import dev.macland.proto.v1.AuthResult
+import dev.macland.proto.v1.SessionStart
 import dev.macland.proto.v1.Pairing
+import okio.ByteString
 import okio.ByteString.Companion.toByteString
 import dev.macland.proto.v1.Action
 import dev.macland.proto.v1.ActionType
@@ -85,12 +87,28 @@ class ClientSession(
     val models = HashMap<Int, WindowModel>()
     val tables = StyleTables()
     private val predictions = LinkedHashMap<Int, Prediction>()
-    private val reader = MessageReader()
+    private var reader = MessageReader()
+    /** Pairing or signed auth for the next Hello (D79); starts as [ClientConfig.auth]. */
+    var auth: ClientAuth? = config.auth
+    /** The last Welcome's resume token (D33): a reconnect offers it with the revisions it has. */
+    private var resumeToken: ByteString = ByteString.EMPTY
+    /** Whether the current connection carried on the previous session (D33) instead of starting fresh. */
+    var resumed = false
+        private set
     private var nextSeq = 1
     private var lastPingMs = 0L
     private var lastPongMs = 0L
 
+    /**
+     * Sends the Hello on a new connection. Call it again on each reconnect: windows and models stay, the
+     * Hello offers the resume token and their revisions, and the host replays what was missed (D33). If
+     * the host starts a new session instead, everything is cleared when its Welcome arrives.
+     */
     fun start(nowMs: Long) {
+        reader = MessageReader()
+        outgoing.clear()
+        closeReason = null
+        resumed = false
         state = SessionState.HANDSHAKING
         lastPongMs = nowMs
         outgoing.sendControl(ControlLane(hello = Hello(
@@ -101,11 +119,13 @@ class ClientSession(
             max_texture_size = 4096,
             pixels_per_degree = config.pixelsPerDegree,
             locale = config.locale,
+            resume_token = resumeToken,
+            revs = if (resumeToken.size > 0) models.values.filter { it.rev >= 0 }.map { WindowRev(it.windowId, it.rev) } else emptyList(),
         ).withAuth()))
     }
 
     /** Adds pairing or a signature to the Hello (D79). */
-    private fun Hello.withAuth(): Hello = when (val a = config.auth) {
+    private fun Hello.withAuth(): Hello = when (val a = auth) {
         null -> this
         is ClientAuth.Pair -> copy(pair = Pairing(secret = a.secret.toByteString(), public_key = a.publicKey.toByteString(), device_name = a.deviceName))
         is ClientAuth.Signed -> {
@@ -226,6 +246,9 @@ class ClientSession(
             if (w.auth != AuthResult.AUTH_RESULT_UNSPECIFIED && w.auth != AuthResult.AUTH_RESULT_OK && w.auth != AuthResult.AUTH_RESULT_PAIRED) {
                 close("not accepted by the Mac: ${w.auth}"); return
             }
+            resumed = w.start == SessionStart.SESSION_START_RESUMED && resumeToken.size > 0
+            if (!resumed) reset()
+            resumeToken = w.resume_token
             lastPongMs = nowMs
             state = SessionState.CONNECTED
         }
@@ -247,6 +270,13 @@ class ClientSession(
         }
         c.host_state?.let { listener?.onHostState(it) }
         c.goodbye?.let { close("host said goodbye: ${it.reason}") }
+    }
+
+    /** A new session: nothing from the previous one carries over (tables included, D33). */
+    private fun reset() {
+        predictions.values.toList().forEach { rollback(it) }
+        windows.clear(); models.clear(); tables.clear()
+        listener?.onWindows()
     }
 
     private fun addWindow(w: WindowInfo) {

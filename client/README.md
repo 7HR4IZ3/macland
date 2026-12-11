@@ -16,6 +16,7 @@ Kotlin Multiplatform clients. Design: [docs/code-structure.md](../docs/code-stru
 ./gradlew :mock-host:run                          # serves fixtures/ax on port 7420
 ./gradlew :desktop-sim:run                        # simulator window; the paired Mac over pinned TLS, else the mock host on 127.0.0.1:7420
 ./gradlew :desktop-sim:run --args="--pair 'LINK'" # pair with a Mac (`macland-host serve --pair` prints LINK); --mock forces the mock host
+./gradlew :desktop-sim:run --args="--drop-at 4000:3000 --screenshot sim.png"   # drop at 4 s for 3 s: checks resume (D33)
 ./gradlew :desktop-sim:run --args="--screenshot sim.png --dwell-at 300,299"   # headless frame + scripted dwell
 ./gradlew :shared-ui:linkDebugFrameworkIosSimulatorArm64   # macOS only
 ```

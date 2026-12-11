@@ -14,6 +14,9 @@ public protocol ServerDelegate: AnyObject {
     /// Current window list for a new session.
     func windows(for session: Session) -> [MLWindowInfo]
     func session(_ s: Session, subscribe: MLSubscribe)
+    /// A resumed subscription (D33): replay patches after `clientRev` if the host still has them, else a
+    /// snapshot. `token` is the parked session it comes from.
+    func session(_ s: Session, resume: MLSubscribe, clientRev: UInt32?, token: Data)
     func session(_ s: Session, resync windowID: UInt32)
     /// The delegate must answer with `s.ack(...)` (D74: immediately after performing).
     func session(_ s: Session, action: MLAction)
@@ -30,6 +33,8 @@ public final class Server {
     public var blobs: (Data) -> MLBlob? = { _ in nil }
     public let identity: HostIdentity
     public let auth: Authenticator
+    /// Dropped sessions that can still be resumed (D33).
+    public let resume = ResumeStore()
     /// Pairing and authentication events, for the host's log and UI.
     public var onAuth: (String, MLAuthResult, String) -> Void = { _, _, _ in }
     public private(set) var sessions: [Session] = []
@@ -85,7 +90,14 @@ public final class Session {
     public let id = UUID()
     public let connection: NWConnection
     unowned let server: Server
-    public private(set) var subscribed = Set<UInt32>()
+    /// Subscribed windows with what the client asked for, so a resumed session gets them back (D33).
+    public private(set) var subscriptions: [UInt32: MLSubscribe] = [:]
+    public var subscribed: Set<UInt32> { Set(subscriptions.keys) }
+    /// This session's resume token (in its Welcome), and the token it was parked under when it dropped.
+    public private(set) var resumeToken = Data()
+    public private(set) var parkedAs: Data?
+    /// Said goodbye or wasn't accepted: nothing to resume.
+    private var final = false
     public private(set) var hello: MLHello?
     public var remote: String { "\(connection.endpoint)" }
 
@@ -132,6 +144,10 @@ public final class Session {
     public func close(_ reason: String) {
         guard open else { return }
         open = false
+        if !final, let h = hello, !resumeToken.isEmpty {
+            server.resume.park(token: resumeToken, deviceID: h.deviceID, subscriptions: subscriptions)
+            parkedAs = resumeToken
+        }
         watchdog?.cancel()
         connection.cancel()
         server.log("session \(remote) closed: \(reason)")
@@ -148,6 +164,7 @@ public final class Session {
                 do {
                     for m in try self.reader.feed([UInt8](data)) { self.handle(m) }
                 } catch {
+                    self.final = true   // its state can't be trusted: start fresh
                     self.close("protocol error: \(error)")
                     return
                 }
@@ -184,13 +201,24 @@ public final class Session {
                 send(control: .with { $0.welcome = w })
                 var g = MLGoodbye(); g.reason = .unpaired
                 send(control: .with { $0.goodbye = g })
+                final = true
                 server.queue.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.close("not authenticated: \(result)") }
                 return
             }
+            // Resume (D33). A session that hasn't noticed the drop yet still holds the token: it's superseded.
+            var parked: ParkedSession?
+            if !h.resumeToken.isEmpty {
+                if let old = server.sessions.first(where: { $0 !== self && $0.resumeToken == h.resumeToken && $0.hello?.deviceID == h.deviceID }) {
+                    old.close("superseded by a resumed connection")
+                }
+                parked = server.resume.take(token: h.resumeToken, deviceID: h.deviceID)
+            }
             hello = h
+            resumeToken = ResumeStore.newToken()
+            w.resumeToken = resumeToken
             w.hostVersion = "0.1"
             w.sessionID = withUnsafeBytes(of: id.uuid) { Data($0) }
-            w.start = .new
+            w.start = parked == nil ? .new : .resumed
             w.hostTimeUs = UInt64(Date().timeIntervalSince1970 * 1e6)
             w.hostName = server.hostName
             let offered: Set<MLCapability> = [.textEdits, .styles, .pixelPatches, .imagePng, .imageJpeg]
@@ -202,13 +230,22 @@ public final class Session {
             var list = MLWindowList()
             list.windows = server.delegate?.windows(for: self) ?? []
             send(control: .with { $0.windowList = list })
+            if let parked {
+                server.log("session \(remote) resumed (\(parked.subscriptions.count) windows)")
+                var revs: [UInt32: UInt32] = [:]
+                for r in h.revs { revs[r.windowID] = r.rev }
+                for (id, sub) in parked.subscriptions.sorted(by: { $0.key < $1.key }) {
+                    subscriptions[id] = sub
+                    server.delegate?.session(self, resume: sub, clientRev: revs[id], token: h.resumeToken)
+                }
+            }
         case .subscribe(let s)?:
             guard hello != nil else { return }
-            if s.detail == .off { subscribed.remove(s.windowID); held[s.windowID] = nil; inFlight[s.windowID] = nil; tables.forget(s.windowID) }
-            else { subscribed.insert(s.windowID) }
+            if s.detail == .off { subscriptions[s.windowID] = nil; held[s.windowID] = nil; inFlight[s.windowID] = nil; tables.forget(s.windowID) }
+            else { subscriptions[s.windowID] = s }
             server.delegate?.session(self, subscribe: s)
         case .resync(let r)?:
-            if subscribed.contains(r.windowID) { server.delegate?.session(self, resync: r.windowID) }
+            if subscriptions[r.windowID] != nil { server.delegate?.session(self, resync: r.windowID) }
         case .ping(let p)?:
             let t = UInt64(Date().timeIntervalSince1970 * 1e6)
             var pong = MLPong(); pong.t0ClientUs = p.t0ClientUs; pong.t1HostRecvUs = t; pong.t2HostSendUs = t
@@ -223,6 +260,7 @@ public final class Session {
         case .blobCancel(let r)?:
             for hash in r.hashes { if let id = blobsInFlight.removeValue(forKey: hash) { _ = out.cancel(.blob, messageID: id) } }
         case .goodbye?:
+            final = true
             close("client said goodbye")
         default:
             break
@@ -246,7 +284,7 @@ public final class Session {
 
     /// A full snapshot; patches for the window wait until it's out and then follow from its revision (D30).
     public func send(snapshot snap: MLSnapshot) {
-        guard open, subscribed.contains(snap.windowID) else { return }
+        guard open, subscriptions[snap.windowID] != nil else { return }
         var s = snap
         tables.prepare(&s)
         held[s.windowID] = nil
@@ -257,7 +295,7 @@ public final class Session {
     }
 
     public func send(patch p: MLPatch) {
-        guard open, subscribed.contains(p.windowID) else { return }
+        guard open, subscriptions[p.windowID] != nil else { return }
         // Patches from before this session's snapshot are already in it.
         if let r = snapshotRev[p.windowID], p.rev <= r { return }
         if inFlight[p.windowID] != nil {

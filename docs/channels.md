@@ -88,6 +88,15 @@ Every action carries a client sequence number `seq`, the target node ID and the 
 - The host keeps a **ring buffer of the last few seconds of patches per window**. If it covers the gap, it replays just those; otherwise it sends a snapshot.
 - Session font and style tables survive a resume; a new session starts them fresh.
 
+**Phase 2 implementation (P20):**
+
+- Every Welcome carries a fresh 16-byte token. A session that drops without a Goodbye (and wasn't refused or broken by a protocol error) is **parked for 2 minutes** with its subscriptions; the windows it had stay captured, so their revisions carry on.
+- A reconnect sends the token and its revision per window in an authenticated Hello. The token is bound to the device ID and works once. A session that hasn't noticed the drop yet (the host's 15 s watchdog) is closed as superseded.
+- Each window keeps a **ring of its last 10 s of patches** (at most 512). A window whose gap the ring covers gets the missed patches in order (chained by `base_rev`); otherwise it gets a snapshot. A snapshot clears the ring.
+- Tables: the client keeps its tables on a resume; the host starts its per-session record empty, so a replayed or later patch may send an entry the client already has (harmless: IDs are host-wide).
+- Client: one `ClientSession` for the whole run; `start()` again on each reconnect. `Welcome.start = RESUMED` keeps windows, models and pending predictions; anything else clears them. The desktop simulator reconnects after 100 ms, backing off to 2 s, and drops a link that has had no pong for 3 s (D34).
+- Measured on the dev Mac (`desktop-sim --drop-at 4000:4000`): 4 s offline → Activity Monitor resumed with 9 replayed patches and Calculator with none; 15 s offline → Activity Monitor got a snapshot (past the ring), Calculator replayed 2 patches.
+
 ## 7. Heartbeat and clock (D34)
 
 - **Ping/pong every 1 s** with timestamps: round-trip time and host/client clock offset (needed later for reprojecting video frames).

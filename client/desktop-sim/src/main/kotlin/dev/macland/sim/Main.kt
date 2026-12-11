@@ -63,13 +63,14 @@ import kotlin.math.sin
  * Usage: desktop-sim [--pair LINK | --mock] [--host 127.0.0.1] [--port 7420] [--screenshot out.png [--dwell-at x,y]]
  * `--pair` pairs with the Mac in the link (`macland-host serve --pair` prints it); later runs connect to that Mac
  * over pinned TLS. `--mock` (or no paired Mac) connects over plain TCP to the mock host.
+ * `--drop-at ms[:offline ms]` drops the connection once at that time, to check that the reconnect resumes the session (D33).
  * `--dwell-at` rests the simulated gaze at a point for 1.2 s before the screenshot (end-to-end dwell check).
  */
 fun main(args: Array<String>) {
     var host: String? = null; var port = 7420; var shot: String? = null; var dwellAt: Offset? = null
-    var pair: String? = null; var mock = false
+    var pair: String? = null; var mock = false; var dropAt: Long? = null; var dropFor = 0L
     var i = 0
-    while (i < args.size) { when (args[i]) { "--pair" -> pair = args[++i]; "--mock" -> mock = true; "--host" -> host = args[++i]; "--port" -> port = args[++i].toInt(); "--screenshot" -> shot = args[++i]; "--dwell-at" -> dwellAt = args[++i].split(",").let { Offset(it[0].toFloat(), it[1].toFloat()) } }; i++ }
+    while (i < args.size) { when (args[i]) { "--pair" -> pair = args[++i]; "--mock" -> mock = true; "--drop-at" -> args[++i].split(":").let { dropAt = it[0].toLong(); dropFor = it.getOrNull(1)?.toLong() ?: 0 }; "--host" -> host = args[++i]; "--port" -> port = args[++i].toInt(); "--screenshot" -> shot = args[++i]; "--dwell-at" -> dwellAt = args[++i].split(",").let { Offset(it[0].toFloat(), it[1].toFloat()) } }; i++ }
     var latest by mutableStateOf(SimState())
     val creds = if (mock) null else Credentials()
     if (pair != null) {
@@ -77,8 +78,12 @@ fun main(args: Array<String>) {
         creds!!.startPairing(link, host)
     }
     val conn = Connection(host ?: "127.0.0.1", port, creds?.takeIf { it.target != null }) { latest = it }
+    conn.dropAtMs = dropAt; conn.dropForMs = dropFor
     conn.start()
-    if (shot != null) { screenshot(conn, { latest }, File(shot), dwellAt); return }
+    if (shot != null) {
+        dropAt?.let { Thread.sleep(it + dropFor + 3000) }   // `--drop-at ms`: drop once, then screenshot after the reconnect
+        screenshot(conn, { latest }, File(shot), dwellAt); return
+    }
     application {
         Window(onCloseRequest = { conn.stop(); exitApplication() }, title = "MACLand Simulator", state = rememberWindowState(width = 1440.dp, height = 860.dp),
             onKeyEvent = { e -> handleKey(e.type, e.key, e.utf16CodePoint, latest, conn) }) {

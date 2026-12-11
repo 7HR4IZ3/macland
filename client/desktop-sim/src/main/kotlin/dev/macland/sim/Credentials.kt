@@ -61,6 +61,18 @@ class Credentials(private val dir: File = File(System.getProperty("user.home"), 
         return ClientAuth.Signed(h.fingerprint) { msg -> Signature.getInstance("SHA256withECDSA").run { initSign(keys.private); update(msg); sign() } }
     }
 
+    /**
+     * The Mac refused the pairing secret (spent or expired). If this Mac is already paired, carry on with
+     * the saved pairing instead of retrying a link that can't work. Returns whether it did.
+     */
+    fun pairingRefused(): Boolean {
+        val (h, _) = pending ?: return false
+        val saved = host ?: return false
+        if (!saved.fingerprint.contentEquals(h.fingerprint)) return false
+        pending = null
+        return true
+    }
+
     /** The Mac said PAIRED: keep its pin; the secret was single-use, so later Hellos are signed. */
     fun pairingDone() {
         val (h, _) = pending ?: return
