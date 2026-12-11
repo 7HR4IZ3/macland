@@ -208,6 +208,8 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 | D129 | **Treat a toolbar's "more toolbar items" button as a menu source.** When a window is narrowed, read the overflow menu's items and stream them as the overflowed controls. From spike S5. |
 | D130 | **Receiver-confirmed credit for the bulk lanes (4–5):** the client confirms received chunk bytes on the control lane; the host keeps unconfirmed bulk bytes ≤ a window of measured delivery rate × (min RTT + ~20 ms), floor one chunk. Lanes 0–3 are never held back. (Refines D29/D31.) From spike S4. |
 | D131 | **Chunk size follows the link:** ≤ ~5 ms of airtime at the measured rate, between 1 KB and 16 KB (refines D29's fixed ≤ 16 KB). From spike S4. |
+| D132 | **Panels on iOS draw straight into the renderer's `MTLTexture`:** one Skia `DirectContext` on the renderer's device and queue; each panel is an offscreen Compose scene whose two textures (D47) are wrapped as Skia render targets. No offscreen copy; the Skia-without-Compose fallback is dropped. (Settles D47 on iOS.) From spike S2. |
+| D133 | **Cap panel redraw time per frame** (start at ~6 ms): once the cap is spent, remaining dirty panels wait for the next frame, most-visible first (the focused window, then by gaze distance). This is the knob for D52's "panel redraw rate" step. From spike S2. |
 
 ## Proposed (not yet confirmed)
 
@@ -225,8 +227,8 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 | P10 | ~~Treat a toolbar's "more toolbar items" button as a menu source~~ → decided, see D129 | |
 | P11 | ~~Receiver-confirmed credit for the bulk lanes (4–5)~~ → decided, see D130 | |
 | P12 | ~~Chunk size follows the link~~ → decided, see D131 | |
-| P13 | **Panels on iOS draw straight into the renderer's `MTLTexture`:** one Skia `DirectContext` on the renderer's device and queue; each panel is an offscreen Compose scene whose two textures (D47) are wrapped as Skia render targets. No offscreen copy; the Skia-without-Compose fallback is dropped. (Settles D47 on iOS.) | Spike S2: 60 fps held with 12 panels × 1024×768 redrawing every frame; a panel redraw costs ~0.2–0.8 ms of CPU. |
-| P14 | **Cap panel redraw time per frame** (start at ~6 ms): once the cap is spent, remaining dirty panels wait for the next frame, most-visible first (the focused window, then by gaze distance). | Spike S2: the worst case (12 panels changing every frame) took 8 ms per frame at p95, double the ≤ 4 ms budget. A cap keeps frame pacing safe when many windows update at once, and it gives D52's "panel redraw rate" step a concrete knob. |
+| P13 | ~~Panels on iOS draw straight into the renderer's `MTLTexture`~~ → decided, see D132 | |
+| P14 | ~~Cap panel redraw time per frame~~ → decided, see D133 | |
 
 ## Open questions
 
