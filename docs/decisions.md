@@ -225,6 +225,8 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 | P10 | ~~Treat a toolbar's "more toolbar items" button as a menu source~~ → decided, see D129 | |
 | P11 | ~~Receiver-confirmed credit for the bulk lanes (4–5)~~ → decided, see D130 | |
 | P12 | ~~Chunk size follows the link~~ → decided, see D131 | |
+| P13 | **Panels on iOS draw straight into the renderer's `MTLTexture`:** one Skia `DirectContext` on the renderer's device and queue; each panel is an offscreen Compose scene whose two textures (D47) are wrapped as Skia render targets. No offscreen copy; the Skia-without-Compose fallback is dropped. (Settles D47 on iOS.) | Spike S2: 60 fps held with 12 panels × 1024×768 redrawing every frame; a panel redraw costs ~0.2–0.8 ms of CPU. |
+| P14 | **Cap panel redraw time per frame** (start at ~6 ms): once the cap is spent, remaining dirty panels wait for the next frame, most-visible first (the focused window, then by gaze distance). | Spike S2: the worst case (12 panels changing every frame) took 8 ms per frame at p95, double the ≤ 4 ms budget. A cap keeps frame pacing safe when many windows update at once, and it gives D52's "panel redraw rate" step a concrete knob. |
 
 ## Open questions
 

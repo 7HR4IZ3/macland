@@ -88,8 +88,8 @@ Each frame, `shared/` emits a **scene list**: panels with transform, size, textu
 Panel textures come from the Compose component renderer:
 
 - **Android:** Compose can render directly into an OpenGL texture.
-- **iOS: risk.** There's no clean path to render Compose straight into a Metal texture; known approaches draw offscreen and copy pixels. That's likely fine if panels only redraw when they change, but it must be proven on an iPhone 11 (spike S2).
-- **Fallback:** draw panels with Skia (Skiko) directly from shared Kotlin, without Compose.
+- **iOS:** an offscreen Compose scene draws through Skia's Metal backend straight into the renderer's `MTLTexture`, sharing the renderer's device and command queue, with no copy. Spike S2 (2026-12-10) measured 60 fps on an iPhone 11 with up to 12 panels redrawing every frame ([rendering.md](rendering.md#spike-s2-compose--metal-texture-on-the-iphone-11-2026-12-10)).
+- **Fallback** (no longer expected to be needed): draw panels with Skia (Skiko) directly from shared Kotlin, without Compose.
 
 ## Mac host
 

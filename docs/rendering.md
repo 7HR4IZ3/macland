@@ -2,7 +2,7 @@
 
 How a frame gets drawn on the client. Target: **60 fps (16.6 ms per frame) on an iPhone 11**, an A13 that heats up quickly.
 
-Status: **decided** (see [decisions.md](decisions.md), D47–D55). Depends on spike S2 (Compose → texture on iOS); if S2 fails, only panel drawing changes (to Skia/Skiko).
+Status: **decided** (see [decisions.md](decisions.md), D47–D55). Spike S2 (Compose → Metal texture on iOS) passed on 2026-12-10: Compose draws straight into the panel texture with no copy (see [Spike S2](#spike-s2-compose--metal-texture-on-the-iphone-11-2026-12-10)).
 
 ## Frame pipeline (D47)
 
@@ -79,3 +79,34 @@ Watch the iOS thermal state (`ProcessInfo.thermalState`; Android `PowerManager` 
 | Lens distortion | ~1–2 ms |
 | Panel redraws (amortized) | ≤ ~4 ms |
 | Headroom (thermal, spikes) | the rest of 16.6 ms |
+
+## Spike S2: Compose → Metal texture on the iPhone 11 (2026-12-10)
+
+**Result: the risk is gone.** Compose draws straight into the renderer's `MTLTexture`, with no offscreen copy, and the iPhone 11 holds 60 fps with up to 12 panels redrawing every frame.
+
+**How it works** (`client/shared-ui/src/iosMain/.../surface/MetalPanels.kt`, app in `client/ios`):
+
+- One Skia `DirectContext` is made on the renderer's own `MTLDevice` and command queue (`DirectContext.makeMetal`).
+- Each panel is an offscreen Compose scene (`CanvasLayersComposeScene` + `FrameRecomposer`). Its two textures (D47) are wrapped as Skia render targets (`BackendRenderTarget.makeMetal` → `Surface.makeFromBackendRenderTarget`), so Compose's canvas *is* the texture.
+- `render(texture)` draws only when the scene is dirty (recomposition, layout or draw invalidated), then `flushAndSubmit()`. The renderer shows that texture from the next frame.
+- Offscreen scenes must call `registerSkikoComposeImplementation()` once. Compose's own `UIViewController` normally does this, so without it the app crashes with "Registered implementation is null".
+
+**Setup:** 1024×768 px panels at density 2, each the real `WindowPanel` with a ~90-node Notes-like tree. "Changing" panels get a new state every frame (selection, hover, text, progress). The scene is a flat grid in a 60 fps `MTKView`, not stereo yet (that's S3). Each scenario had 2 s of warm-up and 8 s of measurement. Release build, iOS 27.0.
+
+| Scenario | Frame interval p50 / p95 / p99 | Frames > 20 ms | Panel draw p50 / p95 | All draws per frame p95 | Thermal |
+| --- | --- | ---: | --- | --- | --- |
+| 6 panels, none changing | 16.7 / 16.8 / 17.2 ms | 1 of 481 (0.2%) | no redraws | 0.0 ms | nominal |
+| 6 panels, 1 changing every frame | 16.7 / 16.8 / 16.9 ms | 0 of 481 | 0.31 / 3.77 ms | 6.9 ms | nominal |
+| 6 panels, 3 changing every frame | 16.7 / 16.7 / 16.8 ms | 0 of 481 | 0.41 / 1.98 ms | 6.2 ms | nominal |
+| 6 panels, 6 changing every frame | 16.7 / 16.7 / 16.8 ms | 0 of 481 | 0.80 / 1.11 ms | 6.0 ms | nominal |
+| 12 panels, 2 changing every frame | 16.7 / 16.8 / 16.8 ms | 0 of 481 | 0.22 / 1.53 ms | 5.5 ms | nominal |
+| 12 panels, 12 changing every frame | 16.7 / 16.8 / 16.8 ms | 0 of 481 | 0.57 / 0.77 ms | 8.0 ms | nominal |
+
+**What this means:**
+
+- **No copy is needed**, so the "offscreen draw + copy" path and the Skia/Skiko-without-Compose fallback aren't needed either.
+- A typical panel redraw costs **~0.2–0.8 ms of CPU** (recompose, layout, record, flush). The GPU work is submitted asynchronously and isn't timed separately, but frame pacing never slipped, so the GPU kept up even with 12 full panels redrawn each frame.
+- The worst case (12 panels all changing every frame) took **8 ms per frame at p95**: about double the ≤ ~4 ms amortized budget in the frame-budget table above. Real patches arrive on a ~30 Hz tick (D11), so a panel changes at most every other frame, which halves that. A per-frame time cap on panel redraws keeps the worst case bounded (P14).
+- With only one panel changing, per-frame p95 (6.9 ms) is higher than per-draw p95 (3.77 ms). That points to occasional extra redraws or pauses (possibly Kotlin/Native GC) inside some frames. It didn't cost frames here, but it's worth looking at when the debug overlay (D55) exists.
+- **Risk:** the scene and rendering classes are `@InternalComposeUiApi`, so a Compose upgrade can break `MetalPanel`. Keep it in one small file and recheck it on every Compose bump.
+- Not covered yet: stereo and lens distortion at ~1.3× (S3), mipmaps for panel textures (D49), and a separate render thread (D51). Here everything ran on the main thread, which is the harder case.

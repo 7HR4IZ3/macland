@@ -25,7 +25,7 @@ Small and throwaway; each answers one question. Results update the docs and deci
 | # | Spike | Question | Done when |
 | --- | --- | --- | --- |
 | S1 | **AX explorer** (`tools/ax-explorer`, run 2026-12-10: native, SwiftUI, Notes, Safari and Electron incl. Slack measured; Mail (needs an account), Chrome (not installed) and async after-action timing still to do) | What do apps expose, how fast, how reliable are notifications, what do styles cost? | `bench` (+ `--visible-only`, `--styles`, `--electron`) and `watch` results across Finder, Notes, Mail, Safari, System Settings, Chrome, Slack, VS Code; capture tuning checklist filled in |
-| S2 | **Compose → Metal texture** | Fast enough on an iPhone 11 with redraw-on-change? | Several panels at 60 fps measured; else switch panel drawing to Skia/Skiko |
+| S2 | **Compose → Metal texture** (passed 2026-12-10 on the iPhone 11: zero-copy into `MTLTexture`, 60 fps with 12 panels redrawing every frame; results in [rendering.md](rendering.md#spike-s2-compose--metal-texture-on-the-iphone-11-2026-12-10), proposals P13–P14) | Fast enough on an iPhone 11 with redraw-on-change? | Several panels at 60 fps measured; else switch panel drawing to Skia/Skiko |
 | S3 | **Cardboard SDK on iPhone 11** | Stereo + distortion at 60 fps; is text sharp enough at ~1.3×? | Test scene with text panels; legibility numbers (D37) checked |
 | S4 | **Transport** (run 2026-12-10, `tools/transport-bench`; results in [channels.md](channels.md#spike-s4-transport-latency-2026-12-10), decisions D130–D131; D81's < 20 ms still needs a rerun on a good 5 GHz link) | Framing + TLS over Network.framework: round trip on home Wi-Fi? | Action → ack and patch latency measured against D81 |
 | S5 | **Window resize reflow** (done 2026-12-10, `tools/reflow-check`; results in [scene-layout.md](scene-layout.md#spike-s5-how-apps-reflow-when-resized-2026-12-10), decisions D127–D129; VS Code and Mail not installed/set up, Slack stood in for Electron) | Do apps reflow well when resized to the panel budget (D38)? | Finder, Notes, Mail, Safari, Slack, VS Code checked at ~600 pt wide |
@@ -94,7 +94,7 @@ Small and throwaway; each answers one question. Results update the docs and deci
 
 | Risk | Mitigation |
 | --- | --- |
-| Compose can't render to textures fast enough on iOS | S2 first; Skia/Skiko fallback (only panel drawing changes) |
+| Compose can't render to textures fast enough on iOS | Retired by S2 (zero-copy, 60 fps). Remaining: the scene APIs are internal to Compose, so recheck on every Compose upgrade |
 | Text not sharp enough at ~10 px/degree | S3 measures it; direct panel distortion (D48); larger text floor |
 | AX reads too slow on big trees | Batching, notifications, visible-only reads, per-app queues (D20–D24) |
 | Apps with poor or hidden trees | Enablement flags, pixel fallback (D25–D26) |

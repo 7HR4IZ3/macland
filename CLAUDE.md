@@ -22,7 +22,7 @@ All earlier proposals (Swift host, Apache-2.0, protobuf, transport, iOS first, d
 
 ## Architecture in one paragraph
 
-Shared Kotlin owns all logic (protocol, scene graph, window manager, dwell/input state machine, pairing). Each frame it emits a scene list that thin native renderers draw (Metal on iOS, OpenGL ES on Android), with the Cardboard SDK for lens distortion. Streamed UI is rendered by Compose into panel textures. **Known risk:** Android can render Compose straight into a GL texture, but iOS has no clean path into a Metal texture (offscreen draw + copy). That's spike S2; fallback is drawing panels with Skia/Skiko directly. The Mac host is Swift (AX API, ScreenCaptureKit, CGEvent).
+Shared Kotlin owns all logic (protocol, scene graph, window manager, dwell/input state machine, pairing). Each frame it emits a scene list that thin native renderers draw (Metal on iOS, OpenGL ES on Android), with the Cardboard SDK for lens distortion. Streamed UI is rendered by Compose into panel textures. On iOS, Compose draws straight into the renderer's Metal textures through Skia's Metal backend, with no copy (spike S2 passed: 60 fps with 12 panels redrawing every frame on the iPhone 11). Android renders Compose into GL textures. The Mac host is Swift (AX API, ScreenCaptureKit, CGEvent).
 
 ## Prior work by the owner to reuse
 
@@ -36,7 +36,7 @@ Shared Kotlin owns all logic (protocol, scene graph, window manager, dwell/input
 - `docs/`: design docs, done. `design/kitchensink/`: three.js kitchen sink of every shell component (reference for Phase 4); `design/README.md` links the mockups.
 - `proto/`: v1 wire protocol schemas. `tools/proto-check/check.py` compiles them and checks `fixtures/golden/v1.0/`.
 - **Skeleton (D97–D104):**
-  - `client/` (Gradle 9.9.3, Kotlin 2.5.0, Compose MP 1.13.0, Wire 7.2.2): `shared-core` (Wire codegen from `proto/`, platform interfaces in `platform/Ports.kt`, `MacLandCore` entry point, scene list types), `shared-ui` (Compose; exports iOS framework `MACLandShared`), `desktop-sim`, `mock-host`. **All of it builds in CI**: JVM tests pass, and the iOS framework (`linkDebugFrameworkIosSimulatorArm64`) links on the macOS runner. `ios/` and `android/` are README placeholders.
+  - `client/` (Gradle 9.9.3, Kotlin 2.5.0, Compose MP 1.13.0, Wire 7.2.2): `shared-core` (Wire codegen from `proto/`, platform interfaces in `platform/Ports.kt`, `MacLandCore` entry point, scene list types), `shared-ui` (Compose; exports iOS framework `MACLandShared`), `desktop-sim`, `mock-host`. **All of it builds in CI**: JVM tests pass, and the iOS framework (`linkDebugFrameworkIosSimulatorArm64`) links on the macOS runner. `ios/` is the iOS app (xcodegen `project.yml`; for now it runs the S2 bench); `android/` is a README placeholder.
   - `host/` Swift package (MLProtocol with the swift-protobuf plugin via the `Sources/MLProtocol/Proto` symlink to `proto/`, MLCapture, MLRouter, MLServer, MLInput, MLHostCore, tests). **Builds and tests pass in CI on macOS** (swift-protobuf 1.43; needs `protoc`, e.g. `brew install protobuf`). `App/` and `TestApp/` are README placeholders.
   - `LICENSE` (Apache-2.0), `fixtures/`, `.github/workflows/ci.yml` (proto, shared, host, ios jobs).
 - `tools/ax-explorer/`: Swift CLI for spike S1 (`list`, `dump`, `bench`, `watch`; `--styles` measures the cost of reading fonts and colours). **Compiles in CI on macOS** and builds cleanly locally. First real run on 2026-12-10 (M1 Air, macOS 27): results are in `docs/semantic-streaming.md` (App coverage, Performance targets). A second run the same day covered Notes, Safari and Slack. Still unmeasured: Mail (no account set up), Chrome (not installed), and after-action timing for asynchronous apps. Windows on other Spaces are invisible to `AXWindows`.
@@ -70,7 +70,7 @@ Smaller design areas, decided just before the phase that needs them:
 
 1. S1 (`tools/ax-explorer`) and S5 (`tools/reflow-check`) are done on the dev Mac: results in `docs/semantic-streaming.md`, `docs/capture.md` and `docs/scene-layout.md`. Small S1 gaps: Mail (needs an account), Chrome, async after-action timing. Do **not** commit raw dumps or screenshots: they contain personal content (`ax-dumps/` is git-ignored).
 2. Spike S4 ran on 2026-12-10 (`tools/transport-bench`, results in `docs/channels.md`): the lane scheduler alone doesn't bound action latency, so decisions D130–D131 (receiver credit, rate-scaled chunks) await the owner. The home Wi-Fi was too poor (2.4 GHz, −73 dBm) to validate D81's < 20 ms; rerun on 5 GHz. Building the host locally needs `protoc` (`brew install protobuf`).
-3. Spikes S2 (Compose → Metal texture) and S3 (Cardboard SDK + text sharpness) need the iPhone 11. See `docs/roadmap.md`.
+3. Spike S2 passed on 2026-12-10 (`client/ios` + `shared-ui` iosMain `MetalPanels.kt`; results in `docs/rendering.md`): proposals P13–P14 await the owner. Next spike: S3 (Cardboard SDK + text sharpness) on the iPhone 11. Build the iOS app with `cd client/ios && xcodegen generate`, then Xcode or `xcodebuild`; the free developer profile allows 3 apps on the phone.
 5. Phase 1 is done; next is Phase 2 (Mac host core), which needs S1's numbers and a Mac to run against. Without a Mac: more shared-core work (scene/window manager from the kitchen sink, D109–D110) and iOS snapshot inflate via the Compression framework.
 
 ## CI
