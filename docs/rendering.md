@@ -110,3 +110,26 @@ Watch the iOS thermal state (`ProcessInfo.thermalState`; Android `PowerManager` 
 - With only one panel changing, per-frame p95 (6.9 ms) is higher than per-draw p95 (3.77 ms). That points to occasional extra redraws or pauses (possibly Kotlin/Native GC) inside some frames. It didn't cost frames here, but it's worth looking at when the debug overlay (D55) exists.
 - **Risk:** the scene and rendering classes are `@InternalComposeUiApi`, so a Compose upgrade can break `MetalPanel`. Keep it in one small file and recheck it on every Compose bump.
 - Not covered yet: stereo and lens distortion at ~1.3× (S3), mipmaps for panel textures (D49), and a separate render thread (D51). Here everything ran on the main thread, which is the harder case.
+
+## Spike S3: Cardboard SDK stereo + text on the iPhone 11 (2026-12-10, in progress)
+
+**Measured so far: the full stereo pipeline holds 60 fps at every eye-image scale, with GPU to spare.** Text sharpness through real lenses still needs a person in a viewer.
+
+**How it works** (`client/ios/MACLand/S3Renderer.swift`, scene in `shared-ui` `spike/S3Scene.kt`):
+
+- The **Cardboard SDK v1.36.0** is compiled from source (`client/ios/Vendor/fetch-cardboard.sh`) as a static library with only its iOS + Metal parts. Its only dependency, Protobuf-C++, is replaced by a ~100-line decoder for the one message it parses (viewer parameters); it decodes the built-in Cardboard v1 parameters exactly as `protoc` does.
+- Each frame: the changed panels redraw (D132) and get mipmaps (D49); both eyes are drawn into one side-by-side eye texture at the chosen scale; then the SDK's Metal distortion renderer warps it onto the screen. The head pose is the SDK's head tracker with 50 ms prediction.
+- Scene at 1.3 m: an eye chart (rows from 0.7° to 1.8° em height), a 600 pt reading window at the D37/D38 sizes (body 1.3°, secondary 1.0°, targets 3°), and the real faithful-mode panel at 16 dp/degree (body ≈ 0.65°). Panel textures are drawn at 20 px/degree. The faithful panel changes at 30 Hz.
+
+**Automatic pass** (looking straight ahead so the panels are in view; 3 s warm-up, 12 s measured per scale; Cardboard v1 lens parameters; the phone was already at *serious* thermal state after back-to-back runs):
+
+| Eye images | Eye texture | Frame interval p50 / p95 / p99 | Frames > 20 ms | CPU per frame p50 / p95 | of which Compose p50 / p95 | GPU (scene + distortion) p50 / p95 |
+| --- | --- | --- | ---: | --- | --- | --- |
+| 1.0× | 1792×828 | 16.7 / 16.8 / 16.9 ms | 1 of 721 | 2.9 / 9.8 ms | 2.6 / 9.1 ms | 3.8 / 4.6 ms |
+| 1.3× | 2330×1076 | 16.7 / 17.2 / 18.4 ms | 1 of 719 | 3.3 / 9.9 ms | 2.9 / 9.2 ms | 5.3 / 5.7 ms |
+| 1.6× | 2868×1325 | 16.7 / 16.8 / 16.9 ms | 0 of 721 | 3.0 / 10.0 ms | 2.7 / 9.4 ms | 6.7 / 7.3 ms |
+
+- **The GPU is not the limit:** scene + both eyes + lens distortion takes 5.3 ms at 1.3× and 6.7 ms at 1.6×. That's within the ~3–4 ms scene + ~1–2 ms distortion estimate in the frame budget above, and 1.6× would still fit.
+- **The CPU cost is Compose:** redrawing the 1200×900 px faithful panel takes ~9 ms at p95 under thermal throttling (it was ~4 ms in S2 on a cool phone). That's what D133's per-frame cap is for. Every other frame has no redraw, so the median is ~3 ms.
+- **Heat is the real constraint:** the phone was already *serious* after several minutes of benchmarking. A soak from a cool phone is still to do (D52).
+- Still to do in a viewer: the smallest comfortable eye-chart row at each scale, whether 1.3° body text and 1.0° secondary text are comfortable (D37), whether the faithful panel is readable, and how head tracking feels.
