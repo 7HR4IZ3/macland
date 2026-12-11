@@ -135,7 +135,12 @@ final class TreeDiffTests: XCTestCase {
         for _ in 0..<Int.random(in: 1...8, using: &rng) {
             let all = nodes(t)
             let (n, p) = all.randomElement(using: &rng)!
-            switch Int.random(in: 0..<6, using: &rng) {
+            switch Int.random(in: 0..<7, using: &rng) {
+            case 6:                                                                        // container recreated
+                guard let p, !n.children.isEmpty else { break }
+                let replacement = randomNode()
+                replacement.children = n.children
+                p.children[p.children.firstIndex { $0 === n }!] = replacement
             case 0: if let p { p.children.removeAll { $0 === n } }                     // remove subtree
             case 1: n.children.insert(randomNode(), at: Int.random(in: 0...n.children.count, using: &rng))   // insert
             case 2:                                                                        // move elsewhere
@@ -202,6 +207,24 @@ final class TreeDiffTests: XCTestCase {
         XCTAssertEqual(e.offset, 1); XCTAssertEqual(e.deleteCount, 2); XCTAssertEqual(e.insert, "😃")
         let ins = TreeDiff.textEdit("hello world", "hello brave world")
         XCTAssertEqual(ins.offset, 6); XCTAssertEqual(ins.deleteCount, 0); XCTAssertEqual(ins.insert, "brave ")
+    }
+
+    func testRecreatedContainerKeepsItsChildren() throws {
+        let root = CNode(kind: .window); root.id = 1
+        let group = CNode(kind: .group); group.id = 2
+        group.children = (3...7).map { i in let c = CNode(kind: .button, label: "B\(i)"); c.id = UInt32(i); return c }
+        root.children = [group]
+        let new = copyTree(root)
+        let replacement = CNode(kind: .group); replacement.id = 8
+        replacement.children = new.children[0].children
+        new.children = [replacement]
+        let ops = try XCTUnwrap(TreeDiff.ops(old: root, new: new))
+        var inserts = 0, moves = 0, removes = 0
+        for o in ops { switch o.op { case .insert?: inserts += 1; case .move?: moves += 1; case .remove?: removes += 1; default: break } }
+        XCTAssertEqual([inserts, moves, removes], [1, 5, 1])   // the new group, five moves, the old group
+        var client = ClientModel(root.snapshot(windowID: 1, rev: 1))
+        try client.apply(ops)
+        XCTAssertEqual(client.describe(), ClientModel(new.snapshot(windowID: 1, rev: 2)).describe())
     }
 
     func testRootChangeAsksForSnapshot() {

@@ -176,6 +176,8 @@ private fun screenshot(conn: Connection, state: () -> SimState, out: File, dwell
     var t = 0L
     scene.render(t)
     if (dwellAt != null) {
+        // The first event over a panel arrives as Enter, which the panel ignores; then the real Move.
+        scene.sendPointerEvent(PointerEventType.Move, dwellAt - Offset(1f, 1f)); t += 16_000_000; scene.render(t)
         scene.sendPointerEvent(PointerEventType.Move, dwellAt)
         repeat(75) { t += 16_000_000; scene.render(t) }      // 1.2 s of gaze: the ring fills and fires
         Thread.sleep(400)                                     // host acks and patches

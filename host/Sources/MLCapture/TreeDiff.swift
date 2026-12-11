@@ -1,10 +1,11 @@
 // Field-level diffs between two reads of a window (D24), as patch ops the client applies in order
 // (shared-core WindowModel.applyPatch):
-//   1. remove nodes that are gone (topmost only; the subtree goes with them),
-//   2. walk the new tree in pre-order and put each parent's children in order: children on the longest
-//      increasing run of their old positions stay (LIS, minimal moves), the rest are moved or inserted
-//      right after their new predecessor,
-//   3. field updates carry only the changed fields; long or multi-line text goes as a text edit (D13).
+//   1. walk the new tree in pre-order and put each parent's children in order: children on the longest
+//      increasing run of their current positions stay (LIS, minimal moves), the rest are moved or
+//      inserted right after their new predecessor. Nodes that survive inside a container that's gone are
+//      moved out first, so they keep their IDs and state on the client;
+//   2. field updates carry only the changed fields; long or multi-line text goes as a text edit (D13);
+//   3. remove what's gone, last (topmost only; by then those subtrees hold only removed nodes).
 // Insert and move indices are positions at the moment the op is applied, as the client applies them.
 
 import MLProtocol
@@ -18,36 +19,29 @@ public enum TreeDiff {
         var newNodes: [UInt32: CNode] = [:]
         new.walk { n, _ in newNodes[n.id] = n }
 
-        // 1. Removes. A node is alive if it and all its old ancestors are still there.
+        // The client's tree as the ops are applied: child lists and parents, starting from the old tree.
         var oldNodes: [UInt32: (node: CNode, parent: CNode?)] = [:]
-        var alive = Set<UInt32>()
-        var cur: [UInt32: [UInt32]] = [:]      // the client's child lists as ops are applied
+        var oldOrder: [UInt32] = []
+        var cur: [UInt32: [UInt32]] = [:]
         var curParent: [UInt32: UInt32] = [:]
-        func visitOld(_ n: CNode, _ parent: CNode?) {
+        old.walk { n, parent in
             oldNodes[n.id] = (n, parent)
-            let parentAlive = parent.map { alive.contains($0.id) } ?? true
-            guard parentAlive else { return }
-            if newNodes[n.id] != nil {
-                alive.insert(n.id)
-                cur[n.id] = []
-                if let parent { cur[parent.id, default: []].append(n.id); curParent[n.id] = parent.id }
-                n.children.forEach { visitOld($0, n) }
-            } else {
-                ops.append(op(.remove(n.id)))
-            }
+            oldOrder.append(n.id)
+            cur[n.id] = n.children.map(\.id)
+            if let parent { curParent[n.id] = parent.id }
         }
-        visitOld(old, nil)
 
-        // 2 + 3. Child order and fields, top-down.
+        // 1 + 2. Child order and fields, top-down. Every parent is in its final place before its children
+        // are placed, so a move can never go into the moved node's own subtree.
         func visitNew(_ p: CNode, _ parent: CNode?) {
-            if alive.contains(p.id), let o = oldNodes[p.id] {
+            if let o = oldNodes[p.id] {
                 ops += updates(old: o.node, oldParent: o.parent, new: p, newParent: parent)
             }
             let target = p.children.map(\.id)
             let list = cur[p.id] ?? []
             // Children already under p, by their current position; the LIS of those positions stays put.
             let position = Dictionary(uniqueKeysWithValues: list.enumerated().map { ($1, $0) })
-            let candidates = target.filter { alive.contains($0) && curParent[$0] == p.id }
+            let candidates = target.filter { curParent[$0] == p.id }
             let stay = longestIncreasing(candidates, by: { position[$0]! })
             for (i, c) in target.enumerated() where !stay.contains(c) {
                 // Take c out of wherever it is now, then place it right after its new predecessor.
@@ -68,6 +62,11 @@ public enum TreeDiff {
             p.children.forEach { visitNew($0, p) }
         }
         visitNew(new, nil)
+
+        // 3. Removes: a gone node whose current parent stays (its subtree goes with it).
+        for id in oldOrder where newNodes[id] == nil {
+            if let parent = curParent[id], newNodes[parent] != nil { ops.append(op(.remove(id))) }
+        }
         return ops
     }
 

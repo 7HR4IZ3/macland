@@ -7,7 +7,10 @@
 import AppKit
 import Foundation
 import MLCapture
+import MLHostCore
 import MLProtocol
+
+setvbuf(stdout, nil, _IOLBF, 0)   // line-buffered logs even when piped
 
 func eprint(_ s: String) { FileHandle.standardError.write((s + "\n").data(using: .utf8)!) }
 
@@ -91,7 +94,28 @@ case "capture":
             print(String(format: "%6.1f ms  rev %d: %@ (%d bytes)", s.ms, p.rev, opSummary(p.ops), bytes))
         }
     }
+case "serve":
+    requireAccessibility()
+    var o = HostOptions()
+    if let i = args.firstIndex(of: "--port"), i + 1 < args.count, let p = UInt16(args[i + 1]) { o.port = p }
+    if let i = args.firstIndex(of: "--apps"), i + 1 < args.count {
+        o.apps = Set(args[i + 1].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
+    }
+    o.advertise = !args.contains("--no-bonjour")
+    o.verbose = args.contains("--verbose")
+    let host = HostCore(options: o)
+    do { try host.start() } catch { eprint("can't listen on port \(o.port): \(error)"); exit(1) }
+    print("MACLand host · protocol \(MLHostCoreInfo.protocolVersion) · port \(o.port)\(o.apps.isEmpty ? "" : " · apps: " + o.apps.sorted().joined(separator: ", "))")
+    print("windows: \(host.queue.sync { host.windows(forListing: ()) })")
+    dispatchMain()
+case "probe":
+    // A minimal client (D82): connect, subscribe to one app's window, press buttons by label, and
+    // check that patches bring the result. `probe <app> <label> [label…] [--port N]`
+    guard args.count >= 3 else { eprint("usage: macland-host probe <app> <button label>… [--port N]"); exit(1) }
+    let port = args.firstIndex(of: "--port").flatMap { UInt16(args[$0 + 1]) } ?? 7420
+    let labels = Array(args[2...]).filter { $0 != "--port" && UInt16($0) != port }
+    exit(Probe(app: args[1].lowercased(), labels: labels, port: port).run() ? 0 : 1)
 default:
-    eprint("usage: macland-host windows | capture <app or window id> [--seconds N] [--dump]")
+    eprint("usage: macland-host windows | capture <app or window id> [--seconds N] [--dump] | serve [--port 7420] [--apps A,B] [--verbose] [--no-bonjour]")
     exit(1)
 }

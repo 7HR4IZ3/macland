@@ -39,6 +39,16 @@ public final class WindowTracker {
         return .patch(p)
     }
 
+    /// A patch with no ops, to deliver acked action seqs when an action changed nothing (D32).
+    public func emptyPatch() -> MLPatch {
+        var p = MLPatch()
+        p.windowID = windowID
+        p.baseRev = rev
+        rev += 1
+        p.rev = rev
+        return p
+    }
+
     public func snapshot() -> MLSnapshot? { tree?.snapshot(windowID: windowID, rev: rev) }
 
     /// The node with this ID in the latest read (for actions, D70).

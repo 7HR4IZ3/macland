@@ -1,0 +1,253 @@
+// Sessions over Network.framework (D28–D35): framing and lanes from MLProtocol, one send in flight per
+// connection so the lane scheduler decides what goes next (D29, D31), patches held and merged while a
+// window's snapshot is in flight (D30), ping/pong (D34), Bonjour `_macland._tcp` (D35).
+//
+// Plain TCP for now; TLS with the pinned pairing certificate (D35, D79) replaces it before release.
+// All session state lives on the server's queue; delegate calls arrive on it too.
+
+import Foundation
+import MLProtocol
+import Network
+
+public protocol ServerDelegate: AnyObject {
+    /// Current window list for a new session.
+    func windows(for session: Session) -> [MLWindowInfo]
+    func session(_ s: Session, subscribe windowID: UInt32, detail: MLDetail)
+    func session(_ s: Session, resync windowID: UInt32)
+    /// The delegate must answer with `s.ack(...)` (D74: immediately after performing).
+    func session(_ s: Session, action: MLAction)
+    func sessionClosed(_ s: Session)
+}
+
+public final class Server {
+    public let queue: DispatchQueue
+    public weak var delegate: ServerDelegate?
+    public let hostName: String
+    public private(set) var sessions: [Session] = []
+    private var listener: NWListener?
+    let log: (String) -> Void
+
+    public init(queue: DispatchQueue, hostName: String = Host.current().localizedName ?? "Mac", log: @escaping (String) -> Void = { print($0) }) {
+        self.queue = queue; self.hostName = hostName; self.log = log
+    }
+
+    /// Starts listening (and advertising over Bonjour unless `advertise` is false).
+    public func start(port: UInt16, advertise: Bool = true) throws {
+        let params = NWParameters.tcp
+        (params.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options)?.noDelay = true
+        let l = try NWListener(using: params, on: NWEndpoint.Port(rawValue: port)!)
+        if advertise { l.service = NWListener.Service(name: hostName, type: "_macland._tcp") }
+        l.newConnectionHandler = { [weak self] c in self?.accept(c) }
+        l.stateUpdateHandler = { [weak self] state in
+            if case .failed(let e) = state { self?.log("listener failed: \(e)") }
+        }
+        l.start(queue: queue)
+        listener = l
+    }
+
+    public func stop() {
+        listener?.cancel()
+        sessions.forEach { $0.close("host stopped") }
+    }
+
+    private func accept(_ c: NWConnection) {
+        let s = Session(connection: c, server: self)
+        sessions.append(s)
+        s.start()
+    }
+
+    func closed(_ s: Session) {
+        sessions.removeAll { $0 === s }
+        delegate?.sessionClosed(s)
+    }
+
+    /// Sends to every session that subscribed to the window.
+    public func broadcast(patch p: MLPatch) { sessions.forEach { $0.send(patch: p) } }
+
+    public func broadcast(control c: MLControlLane) { sessions.forEach { $0.send(control: c) } }
+}
+
+public final class Session {
+    public let id = UUID()
+    public let connection: NWConnection
+    unowned let server: Server
+    public private(set) var subscribed = Set<UInt32>()
+    public private(set) var hello: MLHello?
+    public var remote: String { "\(connection.endpoint)" }
+
+    private let out = LaneScheduler()
+    private let reader = MessageReader()
+    private var sending = false
+    private var open = true
+    private var lastReceive = Date()
+    private var watchdog: DispatchSourceTimer?
+    /// Snapshot message IDs in flight per window, and patches held until they're out (D30).
+    private var inFlight: [UInt32: UInt64] = [:]
+    private var held: [UInt32: MLPatch] = [:]
+    private var snapshotRev: [UInt32: UInt32] = [:]
+
+    init(connection: NWConnection, server: Server) {
+        self.connection = connection; self.server = server
+    }
+
+    func start() {
+        connection.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .failed(let e): self?.close("connection failed: \(e)")
+            case .cancelled: self?.close("cancelled")
+            default: break
+            }
+        }
+        connection.start(queue: server.queue)
+        receive()
+        // The client pings every second (D34); 15 s of silence means it's gone.
+        let t = DispatchSource.makeTimerSource(queue: server.queue)
+        t.schedule(deadline: .now() + 5, repeating: 5)
+        t.setEventHandler { [weak self] in
+            guard let self else { return }
+            if Date().timeIntervalSince(self.lastReceive) > 15 { self.close("no data for 15 s") }
+        }
+        t.resume()
+        watchdog = t
+        server.log("session from \(remote)")
+    }
+
+    public func close(_ reason: String) {
+        guard open else { return }
+        open = false
+        watchdog?.cancel()
+        connection.cancel()
+        server.log("session \(remote) closed: \(reason)")
+        server.closed(self)
+    }
+
+    // MARK: Receiving
+
+    private func receive() {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, done, error in
+            guard let self, self.open else { return }
+            if let data, !data.isEmpty {
+                self.lastReceive = Date()
+                do {
+                    for m in try self.reader.feed([UInt8](data)) { self.handle(m) }
+                } catch {
+                    self.close("protocol error: \(error)")
+                    return
+                }
+            }
+            if done || error != nil { self.close(error.map { "\($0)" } ?? "client closed") } else { self.receive() }
+        }
+    }
+
+    private func handle(_ m: Message) {
+        switch m {
+        case .control(let c): control(c)
+        case .action(let a):
+            guard hello != nil else { return }
+            server.delegate?.session(self, action: a)
+        default: break   // other lanes only flow Mac → phone
+        }
+    }
+
+    private func control(_ c: MLControlLane) {
+        switch c.msg {
+        case .hello(let h)?:
+            var w = MLWelcome()
+            var v = MLProtocolVersion(); v.major = ProtocolInfo.major; v.minor = ProtocolInfo.minor
+            w.protocol = v
+            guard h.protocol.major == ProtocolInfo.major else {
+                w.updateNeeded = h.protocol.major < ProtocolInfo.major ? .client : .host
+                send(control: .with { $0.welcome = w })
+                return
+            }
+            hello = h
+            w.hostVersion = "0.1"
+            w.sessionID = withUnsafeBytes(of: id.uuid) { Data($0) }
+            w.start = .new
+            w.hostTimeUs = UInt64(Date().timeIntervalSince1970 * 1e6)
+            w.hostName = server.hostName
+            w.capabilities = h.capabilities.filter { $0 == .textEdits }
+            send(control: .with { $0.welcome = w })
+            var list = MLWindowList()
+            list.windows = server.delegate?.windows(for: self) ?? []
+            send(control: .with { $0.windowList = list })
+        case .subscribe(let s)?:
+            guard hello != nil else { return }
+            if s.detail == .off { subscribed.remove(s.windowID); held[s.windowID] = nil; inFlight[s.windowID] = nil }
+            else { subscribed.insert(s.windowID) }
+            server.delegate?.session(self, subscribe: s.windowID, detail: s.detail)
+        case .resync(let r)?:
+            if subscribed.contains(r.windowID) { server.delegate?.session(self, resync: r.windowID) }
+        case .ping(let p)?:
+            let t = UInt64(Date().timeIntervalSince1970 * 1e6)
+            var pong = MLPong(); pong.t0ClientUs = p.t0ClientUs; pong.t1HostRecvUs = t; pong.t2HostSendUs = t
+            send(control: .with { $0.pong = pong })
+        case .goodbye?:
+            close("client said goodbye")
+        default:
+            break
+        }
+    }
+
+    // MARK: Sending
+
+    public func send(control c: MLControlLane) {
+        guard open else { return }
+        try? out.send(control: c)
+        pump()
+    }
+
+    public func ack(seq: UInt32, status: MLAckStatus, reason: String = "") {
+        var a = MLAck(); a.seq = seq; a.status = status; a.reason = reason
+        guard open else { return }
+        try? out.send(fast: .with { $0.ack = a })
+        pump()
+    }
+
+    /// A full snapshot; patches for the window wait until it's out and then follow from its revision (D30).
+    public func send(snapshot s: MLSnapshot) {
+        guard open, subscribed.contains(s.windowID) else { return }
+        held[s.windowID] = nil
+        snapshotRev[s.windowID] = s.rev
+        if let old = inFlight[s.windowID] { _ = out.cancel(.snapshot, messageID: old) }
+        inFlight[s.windowID] = try? out.send(snapshot: s)
+        pump()
+    }
+
+    public func send(patch p: MLPatch) {
+        guard open, subscribed.contains(p.windowID) else { return }
+        // Patches from before this session's snapshot are already in it.
+        if let r = snapshotRev[p.windowID], p.rev <= r { return }
+        if inFlight[p.windowID] != nil {
+            if var h = held[p.windowID] {
+                h.rev = p.rev; h.ops += p.ops; h.ackedSeqs += p.ackedSeqs
+                held[p.windowID] = h
+            } else {
+                held[p.windowID] = p
+            }
+            return
+        }
+        try? out.send(patch: p)
+        pump()
+    }
+
+    /// One write in flight; the scheduler picks the next frames by lane priority (D29).
+    private func pump() {
+        guard open, !sending, !out.isEmpty else { return }
+        var buf: [UInt8] = []
+        while buf.count < 64 * 1024, let f = out.poll() {
+            if f.lane == .snapshot && f.isLast, let w = inFlight.first(where: { $0.value == f.messageID })?.key {
+                inFlight[w] = nil
+                if let h = held.removeValue(forKey: w) { try? out.send(patch: h) }
+            }
+            f.encode(into: &buf)
+        }
+        sending = true
+        connection.send(content: Data(buf), completion: .contentProcessed { [weak self] error in
+            guard let self else { return }
+            self.sending = false
+            if let error { self.close("send failed: \(error)"); return }
+            self.pump()
+        })
+    }
+}

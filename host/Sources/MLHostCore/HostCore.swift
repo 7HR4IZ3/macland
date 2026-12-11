@@ -1,0 +1,257 @@
+// The host: window list, subscriptions, capture scheduling and actions, wired to the server (D101).
+//
+// Threads: everything here runs on `queue` (the server's queue too). AX work goes to the app's serial
+// queue (D21, D74) and comes back to `queue` with the result.
+//
+// When a subscribed window is read (D22):
+//   - when it's first subscribed,
+//   - after an AX notification from its app (coalesced: at most one read in flight plus one pending),
+//   - 50 / 150 / 500 ms after an action on it (after-action checks), and
+//   - once a second otherwise (slow background check).
+// A read becomes a patch for every subscriber (D11). Seqs of performed actions ride on the next patch;
+// if no patch has carried them 350 ms after the action, an empty patch does, because the client rolls
+// its prediction back ~500 ms after the ack (D32). Later changes still arrive as normal patches.
+
+import AppKit
+import ApplicationServices
+import Foundation
+import MLCapture
+import MLProtocol
+import MLRouter
+import MLServer
+
+public struct HostOptions {
+    public var port: UInt16 = 7420
+    public var advertise = true
+    /// Only these apps' windows are listed (names or bundle IDs, lowercase); empty = all.
+    public var apps: Set<String> = []
+    /// Never streamed (D27): listed as excluded placeholders.
+    public var excluded: Set<String> = ["com.apple.keychainaccess", "com.1password.1password", "com.agilebits.onepassword7"]
+    public var backgroundCheck: TimeInterval = 1.0
+    public var verbose = false
+    public init() {}
+}
+
+public final class HostCore: ServerDelegate {
+    public let queue = DispatchQueue(label: "dev.macland.host", qos: .userInitiated)
+    public let server: Server
+    let options: HostOptions
+    let appQueues = AppQueues()
+    var observers: AppObservers!
+    var windows: [UInt32: MLWindowInfo] = [:]
+    var order: [UInt32] = []
+    var captures: [UInt32: Capture] = [:]
+    var timers: [DispatchSourceTimer] = []
+
+    /// One subscribed window.
+    final class Capture {
+        let info: MLWindowInfo
+        let tracker: WindowTracker
+        var element: AXUIElement?
+        var subscribers: [Session] = []
+        var reading = false
+        var readAgain = false
+        var pendingAcks: [UInt32] = []
+        var lastRead = Date.distantPast
+        var lastMs: Double = 0
+        var droppedReads = 0
+        init(info: MLWindowInfo) { self.info = info; tracker = WindowTracker(windowID: info.windowID) }
+    }
+
+    public init(options: HostOptions = HostOptions()) {
+        self.options = options
+        server = Server(queue: queue)
+        server.delegate = self
+        observers = AppObservers { [weak self] pid in self?.queue.async { self?.appChanged(pid) } }
+    }
+
+    public func start() throws {
+        AppQueues.setTimeout()
+        try server.start(port: options.port, advertise: options.advertise)
+        queue.sync { refreshWindows() }
+        every(1.0) { [weak self] in self?.refreshWindows() }
+        every(options.backgroundCheck) { [weak self] in self?.backgroundCheck() }
+    }
+
+    private func every(_ seconds: TimeInterval, _ body: @escaping () -> Void) {
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now() + seconds, repeating: seconds)
+        t.setEventHandler(handler: body)
+        t.resume()
+        timers.append(t)
+    }
+
+    func log(_ s: String) { print(s) }
+
+    // MARK: Window list (D20)
+
+    func allowed(_ w: MLWindowInfo) -> Bool {
+        options.apps.isEmpty || options.apps.contains(w.appName.lowercased()) || options.apps.contains(w.bundleID.lowercased())
+    }
+
+    func refreshWindows() {
+        var fresh: [UInt32: MLWindowInfo] = [:]
+        var freshOrder: [UInt32] = []
+        for var w in WindowServer.windows() where allowed(w) {
+            w.excluded = options.excluded.contains(w.bundleID.lowercased())
+            if w.title.isEmpty, let old = windows[w.windowID] { w.title = old.title }   // keep the AX title
+            fresh[w.windowID] = w
+            freshOrder.append(w.windowID)
+        }
+        let removed = order.filter { fresh[$0] == nil }
+        let changed = freshOrder.compactMap { id -> MLWindowInfo? in
+            guard let w = fresh[id] else { return nil }
+            return windows[id] == w ? nil : w
+        }
+        windows = fresh
+        order = freshOrder
+        for id in removed { captures.removeValue(forKey: id) }
+        if !removed.isEmpty || !changed.isEmpty {
+            var d = MLWindowDelta()
+            d.addedOrChanged = changed
+            d.removed = removed
+            server.broadcast(control: .with { $0.windowDelta = d })
+        }
+    }
+
+    // MARK: ServerDelegate
+
+    public func windows(for session: Session) -> [MLWindowInfo] { order.compactMap { windows[$0] } }
+
+    /// "id app" for each listed window, for logs (no titles: they can be personal).
+    public func windows(forListing: Void) -> String { order.compactMap { windows[$0] }.map { "\($0.windowID) \($0.appName)" }.joined(separator: ", ") }
+
+    public func session(_ s: Session, subscribe windowID: UInt32, detail: MLDetail) {
+        if detail == .off {
+            captures[windowID]?.subscribers.removeAll { $0 === s }
+            if captures[windowID]?.subscribers.isEmpty == true { captures[windowID] = nil }
+            return
+        }
+        guard let info = windows[windowID], !info.excluded else { return }
+        let c = captures[windowID] ?? Capture(info: info)
+        captures[windowID] = c
+        if !c.subscribers.contains(where: { $0 === s }) { c.subscribers.append(s) }
+        observers.watch(info.pid)
+        if let snap = c.tracker.snapshot() { s.send(snapshot: snap) } else { read(windowID) }
+    }
+
+    public func session(_ s: Session, resync windowID: UInt32) {
+        if let snap = captures[windowID]?.tracker.snapshot() { s.send(snapshot: snap) }
+    }
+
+    public func sessionClosed(_ s: Session) {
+        for (id, c) in captures {
+            c.subscribers.removeAll { $0 === s }
+            if c.subscribers.isEmpty { captures[id] = nil }
+        }
+    }
+
+    public func session(_ s: Session, action a: MLAction) {
+        guard let c = captures[a.windowID], let pid = Optional(c.info.pid) else {
+            s.ack(seq: a.seq, status: .targetGone, reason: "window not captured"); return
+        }
+        guard let node = c.tracker[a.node] ?? (a.node == 0 ? c.tracker.tree : nil) else {
+            s.ack(seq: a.seq, status: .targetGone, reason: "no node \(a.node)"); return   // never guess (D70)
+        }
+        let window = c.element
+        appQueues.queue(pid).async { [weak self] in
+            let t0 = DispatchTime.now().uptimeNanoseconds
+            let r = Router.perform(a, on: node, window: window)
+            let ms = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
+            self?.queue.async {
+                guard let self else { return }
+                s.ack(seq: a.seq, status: r.status, reason: r.reason)
+                if self.options.verbose { self.log(String(format: "action %d %@ on #%d → %@ (%.1f ms)", a.seq, "\(a.type)", a.node, "\(r.status)", ms)) }
+                guard r.status == .ok, let c = self.captures[a.windowID] else { return }
+                c.pendingAcks.append(a.seq)
+                // After-action checks (D22), and the acks' deadline.
+                for delay in [0.05, 0.15, 0.5] {
+                    self.queue.asyncAfter(deadline: .now() + delay) { [weak self] in self?.read(a.windowID) }
+                }
+                self.queue.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.flushAcks(a.windowID, seq: a.seq) }
+            }
+        }
+    }
+
+    // MARK: Reads
+
+    func appChanged(_ pid: pid_t) {
+        for (id, c) in captures where c.info.pid == pid { read(id) }
+    }
+
+    func backgroundCheck() {
+        for (id, c) in captures where Date().timeIntervalSince(c.lastRead) >= options.backgroundCheck * 0.9 { read(id) }
+    }
+
+    /// Reads the window on its app's queue, unless a read is running (then one more follows it).
+    func read(_ windowID: UInt32) {
+        guard let c = captures[windowID] else { return }
+        guard !c.reading else { c.readAgain = true; return }
+        c.reading = true
+        let info = c.info
+        var element = c.element
+        appQueues.queue(info.pid).async { [weak self] in
+            if element == nil {
+                let b = info.bounds
+                element = WindowServer.axWindow(pid: info.pid, windowID: info.windowID,
+                                                bounds: CGRect(x: Int(b.x), y: Int(b.y), width: Int(b.w), height: Int(b.h)))
+            }
+            let result = element.map { AXReader.read($0) }
+            self?.queue.async { self?.finished(windowID, element: element, result: result) }
+        }
+    }
+
+    /// Delivers acks that no patch has carried yet in an empty patch.
+    private func flushAcks(_ windowID: UInt32, seq: UInt32) {
+        guard let c = captures[windowID], c.pendingAcks.contains(seq), c.tracker.tree != nil else { return }
+        var p = c.tracker.emptyPatch()
+        p.ackedSeqs = c.pendingAcks
+        c.pendingAcks.removeAll()
+        c.subscribers.forEach { $0.send(patch: p) }
+    }
+
+    private func finished(_ windowID: UInt32, element: AXUIElement?, result: (CNode, ReadStats)?) {
+        guard let c = captures[windowID] else { return }
+        c.reading = false
+        c.element = element
+        c.lastRead = Date()
+        if let (tree, stats) = result {
+            c.lastMs = stats.ms
+            // A read that hit timeouts is partial; publishing it would make nodes vanish and come back.
+            // Keep the last good tree and try again (up to 3 times, then take what we got).
+            if stats.timeouts > 0 && c.tracker.tree != nil && c.droppedReads < 3 {
+                c.droppedReads += 1
+                if options.verbose { log("window \(windowID): dropped a read with \(stats.timeouts) timeouts") }
+                queue.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.read(windowID) }
+                if c.readAgain { c.readAgain = false }
+                return
+            }
+            c.droppedReads = 0
+            if stats.elements <= 1 && stats.errors > 0 { c.element = nil }   // window gone or recreated: look it up again
+            switch c.tracker.update(tree) {
+            case .unchanged:
+                break
+            case .snapshot:
+                c.pendingAcks.removeAll()   // a snapshot contains the effects
+                if let snap = c.tracker.snapshot() { c.subscribers.forEach { $0.send(snapshot: snap) } }
+                if options.verbose { log(String(format: "window %d: snapshot, %d nodes, %.0f ms", windowID, tree.count, stats.ms)) }
+                updateTitle(windowID, tree)
+            case .patch(var p):
+                p.ackedSeqs = c.pendingAcks
+                c.pendingAcks.removeAll()
+                c.subscribers.forEach { $0.send(patch: p) }
+                if options.verbose { log(String(format: "window %d: rev %d, %d ops, %.0f ms", windowID, p.rev, p.ops.count, stats.ms)) }
+            }
+        }
+        if c.readAgain { c.readAgain = false; read(windowID) }
+    }
+
+    /// Without Screen Recording the window server gives no titles; use the AX title (D20).
+    private func updateTitle(_ windowID: UInt32, _ tree: CNode) {
+        guard var w = windows[windowID], w.title.isEmpty, let title = tree.label, !title.isEmpty else { return }
+        w.title = title
+        windows[windowID] = w
+        var d = MLWindowDelta(); d.addedOrChanged = [w]
+        server.broadcast(control: .with { $0.windowDelta = d })
+    }
+}
