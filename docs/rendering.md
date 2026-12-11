@@ -132,4 +132,11 @@ Watch the iOS thermal state (`ProcessInfo.thermalState`; Android `PowerManager` 
 - **The GPU is not the limit:** scene + both eyes + lens distortion takes 5.3 ms at 1.3× and 6.7 ms at 1.6×. That's within the ~3–4 ms scene + ~1–2 ms distortion estimate in the frame budget above, and 1.6× would still fit.
 - **The CPU cost is Compose:** redrawing the 1200×900 px faithful panel takes ~9 ms at p95 under thermal throttling (it was ~4 ms in S2 on a cool phone). That's what D133's per-frame cap is for. Every other frame has no redraw, so the median is ~3 ms.
 - **Heat is the real constraint:** the phone was already *serious* after several minutes of benchmarking. A soak from a cool phone is still to do (D52).
-- Still to do in a viewer: the smallest comfortable eye-chart row at each scale, whether 1.3° body text and 1.0° secondary text are comfortable (D37), whether the faithful panel is readable, and how head tracking feels.
+
+**First look in a viewer (2026-12-11, owner, Cardboard v1 parameters):**
+
+- **The reading window at the D37 sizes reads clearly** in the middle of the view.
+- **The faithful panel (body ≈ 0.65°, 16 dp/degree) can't be read.** This backs the ~10 dp/degree budget (D38): faithful mode needs the focus lens or a closer, larger panel to be usable, not just sharper rendering.
+- **The view looked small, with black edges visible.** The SDK's default is the 2014 Cardboard v1 (40° per side), narrower than most current viewers. The bench now has a viewer menu: scan the viewer's QR code, Cardboard v1, or a built-in generic wide profile (60° per side, Cardboard 2015-style lenses) for viewers without a code. The shipping app scans the viewer's code during first-run setup anyway (D118).
+- **Head tracking didn't work: a bug in the bench**, not the SDK. The head tracker was created but never resumed, so it never read the motion sensors. Fixed: it resumes at start and pauses when the app goes to the background. The automatic pass still looks straight ahead on purpose; tracking starts after it ("Measured").
+- Still to do: the smallest comfortable eye-chart row at each scale (the chart is ~50° to the left, so it needs tracking), 1.0° secondary text, how tracking feels, and a soak from a cool phone.

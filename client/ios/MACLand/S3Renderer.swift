@@ -39,7 +39,10 @@ final class S3Renderer: NSObject, MTKViewDelegate, BenchRenderer {
     var lensDistortion: OpaquePointer?
     var distortionRenderer: OpaquePointer?
     var paramsChangedCount: Int32 = -1
-    var viewerName = "Cardboard v1 (default)"
+    var viewer = Viewer.auto
+    var builtViewer: Viewer?
+    var viewerName = "Cardboard v1 (40°)"
+    var tracking = false
     var screenSize = CGSize.zero
     var eyeFromHead: [simd_float4x4] = [matrix_identity_float4x4, matrix_identity_float4x4]
     var projection: [simd_float4x4] = [matrix_identity_float4x4, matrix_identity_float4x4]
@@ -92,6 +95,11 @@ final class S3Renderer: NSObject, MTKViewDelegate, BenchRenderer {
         scene = S3Scene(context: panelContext, texPxPerDeg: Self.texPxPerDeg)
         headTracker = CardboardHeadTracker_create()
         super.init()
+        // The tracker only reads the motion sensors after resume (missing at first: the pose stayed fixed).
+        setTracking(true)
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.setTracking(false) }
+        center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.setTracking(true) }
 
         for i in 0..<Int(scene.count) {
             let p = scene.panel(index: Int32(i)).panel
@@ -118,6 +126,7 @@ final class S3Renderer: NSObject, MTKViewDelegate, BenchRenderer {
     }
 
     deinit {
+        NotificationCenter.default.removeObserver(self)
         CardboardHeadTracker_destroy(headTracker)
         if let lensDistortion { CardboardLensDistortion_destroy(lensDistortion) }
         if let distortionRenderer { CardboardDistortionRenderer_destroy(distortionRenderer) }
@@ -146,11 +155,22 @@ final class S3Renderer: NSObject, MTKViewDelegate, BenchRenderer {
 
     func recenter() { CardboardHeadTracker_recenter(headTracker) }
 
-    func scanViewer() { CardboardQrCode_scanQrCodeAndSaveDeviceParams() }
+    func scanViewer() {
+        viewer = .auto   // a scanned viewer is saved by the SDK and picked up through the changed count
+        CardboardQrCode_scanQrCodeAndSaveDeviceParams()
+    }
+
+    func setViewer(_ index: Int) { viewer = Viewer(rawValue: index) ?? .auto }
+
+    func setTracking(_ on: Bool) {
+        guard on != tracking else { return }   // resume twice would register the sensor callbacks twice
+        tracking = on
+        if on { CardboardHeadTracker_resume(headTracker) } else { CardboardHeadTracker_pause(headTracker) }
+    }
 
     func updateModeLabel() {
         let s = Self.scales[scaleIndex]
-        scene.setMode(label: String(format: "eye images %.1f×", s) + (interactive ? "" : " (measuring)"))
+        scene.setMode(label: String(format: "%.1f× · ", s) + viewerName + (interactive ? "" : " (measuring)"))
     }
 
     // MARK: Cardboard setup
@@ -160,26 +180,67 @@ final class S3Renderer: NSObject, MTKViewDelegate, BenchRenderer {
         paramsChangedCount = -1   // rebuild the lens distortion for the new size
     }
 
-    func updateDeviceParams() {
-        let changed = CardboardQrCode_getDeviceParamsChangedCount()
-        guard changed != paramsChangedCount, screenSize.width > screenSize.height else { return }
-        paramsChangedCount = changed
+    /// Viewer parameters: the scanned viewer when there is one, else the SDK's Cardboard v1 (40° per side);
+    /// or a built-in wide profile for viewers without a QR code.
+    enum Viewer: Int { case auto, v1, wide }
 
+    /// Cardboard 2015-style parameters (60° per side, 64 mm lenses), closer to most current plastic viewers than v1.
+    static let wideParams = encodeDeviceParams(vendor: "MACLand", model: "Generic wide (60°)", screenToLens: 0.039,
+                                               interLens: 0.0639, fov: [60, 60, 60, 60], trayToLens: 0.035,
+                                               distortion: [0.34, 0.55])
+
+    /// Serializes a cardboard.DeviceParams message (proto2 wire format; field numbers as in cardboard_device.proto).
+    static func encodeDeviceParams(vendor: String, model: String, screenToLens: Float, interLens: Float, fov: [Float],
+                                   trayToLens: Float, distortion: [Float]) -> [UInt8] {
+        var out: [UInt8] = []
+        func varint(_ v: Int) { var v = v; repeat { out.append(UInt8(v & 0x7f) | (v > 0x7f ? 0x80 : 0)); v >>= 7 } while v > 0 }
+        func bytes(_ field: Int, _ b: [UInt8]) { varint(field << 3 | 2); varint(b.count); out += b }
+        func floatBytes(_ f: Float) -> [UInt8] { withUnsafeBytes(of: f.bitPattern.littleEndian) { Array($0) } }
+        func float(_ field: Int, _ f: Float) { varint(field << 3 | 5); out += floatBytes(f) }
+        bytes(1, Array(vendor.utf8)); bytes(2, Array(model.utf8))
+        float(3, screenToLens); float(4, interLens)
+        bytes(5, fov.flatMap(floatBytes))
+        float(6, trayToLens)
+        bytes(7, distortion.flatMap(floatBytes))
+        return out
+    }
+
+    /// Copies an SDK-owned parameter buffer and frees it.
+    func take(_ buffer: UnsafeMutablePointer<UInt8>?, _ size: Int32) -> [UInt8]? {
+        guard let buffer else { return nil }
+        defer { CardboardQrCode_destroy(buffer) }
+        return size > 0 ? Array(UnsafeBufferPointer(start: buffer, count: Int(size))) : nil
+    }
+
+    func deviceParams() -> ([UInt8], String)? {
         var buffer: UnsafeMutablePointer<UInt8>?
         var size: Int32 = 0
-        CardboardQrCode_getSavedDeviceParams(&buffer, &size)
-        if size == 0 {
-            if let buffer { CardboardQrCode_destroy(buffer) }
+        switch viewer {
+        case .wide:
+            return (Self.wideParams, "generic wide (60°)")
+        case .auto:
+            CardboardQrCode_getSavedDeviceParams(&buffer, &size)
+            if let saved = take(buffer, size) { return (saved, "scanned viewer") }
+            fallthrough
+        case .v1:
+            buffer = nil; size = 0
             CardboardQrCode_getCardboardV1DeviceParams(&buffer, &size)
-            viewerName = "Cardboard v1 (default)"
-        } else {
-            viewerName = "scanned viewer"
+            return take(buffer, size).map { ($0, "Cardboard v1 (40°)") }
         }
-        guard let buffer else { return }
+    }
+
+    func updateDeviceParams() {
+        let changed = CardboardQrCode_getDeviceParamsChangedCount()
+        guard changed != paramsChangedCount || builtViewer != viewer, screenSize.width > screenSize.height else { return }
+        paramsChangedCount = changed
+        builtViewer = viewer
+
+        guard let found = deviceParams() else { return }
+        let (params, name) = found
+        viewerName = name
         if let lensDistortion { CardboardLensDistortion_destroy(lensDistortion) }
         let w = Int32(screenSize.width), h = Int32(screenSize.height)
-        lensDistortion = CardboardLensDistortion_create(buffer, size, w, h)
-        CardboardQrCode_destroy(buffer)
+        lensDistortion = params.withUnsafeBufferPointer { CardboardLensDistortion_create($0.baseAddress, Int32($0.count), w, h) }
         guard let lensDistortion else { return }
 
         if distortionRenderer == nil {
@@ -204,7 +265,8 @@ final class S3Renderer: NSObject, MTKViewDelegate, BenchRenderer {
         }
         eyeTexture = nil
         print("S3: lens distortion for \(viewerName), screen \(w)×\(h)")
-        if phase < 0 { nextPhase() }
+        if phase < 0 { nextPhase() } else { updateModeLabel() }
+        if interactive { onStatus("Viewer: \(viewerName)") }
     }
 
     static func matrix(_ m: [Float]) -> simd_float4x4 {
@@ -257,6 +319,7 @@ final class S3Renderer: NSObject, MTKViewDelegate, BenchRenderer {
             scaleIndex = phase
             if phase == 1 { captureFrame = frameCount + 240 }   // a forward-looking frame at 1.3×
             print(String(format: "S3 phase: eye images %.1f×", Self.scales[phase]))
+            onStatus("Measuring \(phase + 1) of \(Self.scales.count), looking straight ahead; head tracking starts after (~\(Int(Self.warmup + Self.measure) * (Self.scales.count - phase)) s)")
         } else {
             scaleIndex = 1
             report += ["", "Soak at the scale chosen by tapping (one line every \(Int(Self.soakEvery)) s):", "",
@@ -266,7 +329,7 @@ final class S3Renderer: NSObject, MTKViewDelegate, BenchRenderer {
             print(text)
             saveReport()
             soakStart = CACurrentMediaTime()
-            onStatus("Measured. Tap to change eye scale; viewer: \(viewerName)")
+            onStatus("Measured. Head tracking on. Tap to change eye scale; viewer: \(viewerName)")
         }
         eyeTexture = nil
         updateModeLabel()

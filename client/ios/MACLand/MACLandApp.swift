@@ -18,12 +18,14 @@ protocol BenchRenderer: MTKViewDelegate {
     func tap()
     func recenter()
     func scanViewer()
+    func setViewer(_ index: Int)
 }
 
 extension BenchRenderer {
     func tap() {}
     func recenter() {}
     func scanViewer() {}
+    func setViewer(_ index: Int) {}
 }
 
 final class BenchStatus: ObservableObject {
@@ -47,7 +49,11 @@ struct BenchScreen: View {
             if isS3 {
                 // Cardboard-style controls on the divider between the eyes.
                 VStack {
-                    Button { holder.renderer?.scanViewer() } label: { Image(systemName: "qrcode.viewfinder") }
+                    Menu {
+                        Button("Scan viewer QR code") { holder.renderer?.scanViewer() }
+                        Button("Cardboard v1 (40°)") { holder.renderer?.setViewer(1) }
+                        Button("Generic wide (60°)") { holder.renderer?.setViewer(2) }
+                    } label: { Image(systemName: "qrcode.viewfinder") }
                     Spacer()
                     Button { holder.renderer?.recenter() } label: { Image(systemName: "scope") }
                 }
