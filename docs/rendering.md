@@ -113,7 +113,7 @@ Watch the iOS thermal state (`ProcessInfo.thermalState`; Android `PowerManager` 
 
 ## Spike S3: Cardboard SDK stereo + text on the iPhone 11 (2026-12-10/11, passed)
 
-**Passed: the full stereo pipeline holds 60 fps at every eye-image scale with GPU to spare, and text at the D37 sizes reads comfortably through real lenses.** Text stays comfortable down to 0.9°, takes effort at 0.8° and can't be read at 0.7°. Proposals P15–P17.
+**Passed: the full stereo pipeline holds 60 fps at every eye-image scale with GPU to spare, and text at the D37 sizes reads comfortably through real lenses.** Text stays comfortable down to 0.9°, takes effort at 0.8° and can't be read at 0.7°. Decisions D134–D136, each with a user setting (text size, display quality, viewer).
 
 **How it works** (`client/ios/MACLand/S3Renderer.swift`, scene in `shared-ui` `spike/S3Scene.kt`):
 
@@ -152,8 +152,8 @@ Watch the iOS thermal state (`ProcessInfo.thermalState`; Android `PowerManager` 
 | 0.7° | row A | Not readable |
 | ≈ 0.65° body | faithful panel (16 dp/degree) | Not readable |
 
-- **D37's 1.3° body text has a comfortable margin** (about 45% above the 0.9° limit), and 1.0° secondary text sits just above it. Nothing should be drawn below 0.9° (P15).
-- The owner didn't report a difference between 1.0×, 1.3× and 1.6× eye images. That fits the numbers: the panel textures (20 px/degree) and the lens resample, not the eye-texture size, set the sharpness at this display density. **1.3× stays the default** (D48), 1.0× is the first thermal step, and direct panel distortion isn't needed for v1 (P16).
+- **D37's 1.3° body text has a comfortable margin** (about 45% above the 0.9° limit), and 1.0° secondary text sits just above it. Nothing is drawn below 0.9° (D134), and Settings → Text size scales it all.
+- The owner didn't report a difference between 1.0×, 1.3× and 1.6× eye images. That fits the numbers: the panel textures (20 px/degree) and the lens resample, not the eye-texture size, set the sharpness at this display density. **1.3× stays the default** (D48), 1.0× is the first thermal step, and direct panel distortion isn't needed for v1 (D135; Settings → Display quality picks 1.0×/1.3×/1.6×).
 - **No lag** noticed with the SDK's 50 ms pose prediction.
 - **Little heat** noticed. The logged soak is short: 60 s at 1.6× held 60 fps (frame p95 16.8–17.4 ms, GPU p95 6.4–7.2 ms), with the phone already at *serious* from earlier runs. A long soak from a cool phone moves to the Phase 4 performance checks (D81) on the real shell.
 
@@ -162,5 +162,5 @@ Watch the iOS thermal state (`ProcessInfo.thermalState`; Android `PowerManager` 
 - The Cardboard SDK path (D48) is good enough for v1. It builds without Protobuf, and the GPU has ~10 ms of headroom per frame at 1.3×.
 - The legibility budget holds: ~10 dp/degree for content (D37/D38), and 0.9° as the floor.
 - Faithful mode (D43) at a window's own density is unreadable. Dense windows rely on the host resize (D38) and the focus lens (D39), never on drawing smaller text.
-- The default Cardboard v1 profile (40° per side) looks narrow in current viewers. Use a wide profile when the user skips the viewer QR (P17).
+- The default Cardboard v1 profile (40° per side) looks narrow in current viewers. Use a wide profile when the user skips the viewer QR, and let the user change it (D136).
 - Bench bugs worth remembering for the real renderer: resume the head tracker, and free only the parameters that `getSavedDeviceParams` returns.

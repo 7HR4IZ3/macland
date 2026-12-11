@@ -210,6 +210,9 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 | D131 | **Chunk size follows the link:** ≤ ~5 ms of airtime at the measured rate, between 1 KB and 16 KB (refines D29's fixed ≤ 16 KB). From spike S4. |
 | D132 | **Panels on iOS draw straight into the renderer's `MTLTexture`:** one Skia `DirectContext` on the renderer's device and queue; each panel is an offscreen Compose scene whose two textures (D47) are wrapped as Skia render targets. No offscreen copy; the Skia-without-Compose fallback is dropped. (Settles D47 on iOS.) From spike S2. |
 | D133 | **Cap panel redraw time per frame** (start at ~6 ms): once the cap is spent, remaining dirty panels wait for the next frame, most-visible first (the focused window, then by gaze distance). This is the knob for D52's "panel redraw rate" step. From spike S2. |
+| D134 | **Text floor of 0.9°, with a user text-size setting** (refines D37). Defaults: body ≥ 1.3°, secondary ≥ 1.0°, and no streamed or shell text below 0.9° em; text that would land below the floor is handled by the host resize (D38/D127) and the focus lens (D39), never by drawing it smaller. **Settings → Text size** scales all of these together (about 80%–150%, default 100%) by changing the degrees per point. The panel budget follows: larger text means fewer points across, so the host narrows Mac windows and apps reflow. Below 100% shows a "may be hard to read" note. From spike S3. |
+| D135 | **Eye images at 1.3× by default, with a quality setting** (confirms D48). **Settings → Display quality:** Battery (1.0×), Balanced (1.3×, default), Sharp (1.6×). Thermal step-down (D52) goes down from the chosen level, never up. No direct panel distortion in v1; revisit only if a device test shows soft text at the default. From spike S3. |
+| D136 | **Viewer profile: generic wide when the QR is skipped, and changeable** (refines D118). Skipping the viewer QR picks a generic wide profile (60° per side, 64 mm lenses, Cardboard 2015-style distortion), not the SDK's Cardboard v1. **Settings → Viewer:** scan a QR code, pick a built-in profile (generic wide, Cardboard v1, more as people report them), or fine-tune the current one (field of view, lens spacing, screen-to-lens distance), with a live stereo preview. From spike S3. |
 
 ## Proposed (not yet confirmed)
 
@@ -229,9 +232,9 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 | P12 | ~~Chunk size follows the link~~ → decided, see D131 | |
 | P13 | ~~Panels on iOS draw straight into the renderer's `MTLTexture`~~ → decided, see D132 | |
 | P14 | ~~Cap panel redraw time per frame~~ → decided, see D133 | |
-| P15 | **Text floor of 0.9°** (refines D37): keep body ≥ 1.3° and secondary ≥ 1.0°, and never draw streamed or shell text below 0.9° em. Text that would land below the floor (dense or faithful windows) is handled by the host resize (D38/D127) and the focus lens (D39), not by drawing it smaller. | S3: comfortable down to 0.9°, strained at 0.8°, unreadable at 0.7° and at the faithful panel's ≈ 0.65°. |
-| P16 | **Keep eye images at 1.3× (D48); 1.0× is the first thermal step (D52); no direct panel distortion in v1.** Revisit only if a later device test shows soft text at 1.3°. | S3: no visible difference between 1.0×, 1.3× and 1.6×; 60 fps at all three; GPU 4.5–5.5 ms at 1.3×. |
-| P17 | **When the viewer QR is skipped, use a generic wide profile** (60° per side, 64 mm lenses, Cardboard 2015-style distortion) instead of the SDK's Cardboard v1 (refines D118). Keep "Scan viewer QR" in Settings. | S3: the v1 profile (40°) left black edges in the owner's viewer; the scanned profile filled the lenses. |
+| P15 | ~~Text floor of 0.9°~~ → decided with a text-size setting, see D134 | |
+| P16 | ~~Keep eye images at 1.3×~~ → decided with a quality setting, see D135 | |
+| P17 | ~~Generic wide profile when the viewer QR is skipped~~ → decided with a viewer setting, see D136 | |
 
 ## Open questions
 

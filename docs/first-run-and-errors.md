@@ -13,7 +13,7 @@ Flat Compose screens, before the phone goes into the viewer.
 | 1 | **Welcome** | One screen: you need the Mac app and a viewer. Secondary path: **"No Mac? Try Home and Cinema"** skips to step 5 (standalone, D85–D90). |
 | 2 | **Get the Mac app** | Short link + QR code to the download. Waits on the next screen until a host appears. |
 | 3 | **Pair** | The Mac shows a QR code (D79); the phone scans it. Fallback: the 6-digit code. Success shows the Mac's name. |
-| 4 | **Viewer** | Scan the QR code printed on the Cardboard viewer for its lens profile, or **Skip** for the default profile. Changeable later in Settings. |
+| 4 | **Viewer** | Scan the QR code printed on the Cardboard viewer for its lens profile, or **Skip** for the generic wide profile (60° per side; D136). Changeable later in Settings → Viewer (scan, built-in profiles, fine-tune). |
 
 ### In the headset (D118)
 

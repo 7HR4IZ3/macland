@@ -40,7 +40,7 @@ Layout uses **degrees and metres**, never pixels.
 
 | Quantity | Starting value |
 | --- | --- |
-| Body text height | ≥ ~1.3° |
+| Body text height | ≥ ~1.3° (secondary ≥ 1.0°; nothing below the 0.9° floor, D134; all scaled by Settings → Text size) |
 | Selectable target | ≥ ~3° (smaller controls get an enlarged hit area so they still snap) |
 | Default panel distance | ~1.3 m (comfortable range 0.8–2.5 m) |
 | Modal offset | ~0.2 m closer than its parent |

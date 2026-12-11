@@ -91,6 +91,14 @@ User layer, ~12° below the horizon, slightly closer than windows (0.95 m). Wind
 | 3 | Dwell speed: − slider + and the value (0.5–1.2 s) |
 | 4 | Environments (round swatches) · battery |
 
+A **Settings** button (gear, row 4) opens the Settings panel, also reachable from the phone's in-hand screens. The display settings come from spike S3:
+
+| Setting | Options | Default |
+| --- | --- | --- |
+| Text size (D134) | about 80%–150%; scales body, secondary and the 0.9° floor together, and the Mac windows reflow to match | 100% |
+| Display quality (D135) | Battery 1.0× · Balanced 1.3× · Sharp 1.6× eye images; heat steps down from here | Balanced |
+| Viewer (D136) | Scan QR · built-in profiles · fine-tune field of view, lens spacing, screen-to-lens distance (live preview) | scanned, else generic wide |
+
 ## Gaze keyboard (D114)
 
 - Layout: a text preview capsule and **three word predictions** on the top row; QWERTY rows of 64×56 px keys (~4° × 3.5°); bottom row: hide-keyboard, space, return (accent).
