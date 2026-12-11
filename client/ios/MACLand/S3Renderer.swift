@@ -176,6 +176,8 @@ final class S3Renderer: NSObject, MTKViewDelegate, BenchRenderer {
     // MARK: Cardboard setup
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+        guard size != screenSize else { return }
+        print("S3: drawable size \(screenSize) → \(size)")
         screenSize = size
         paramsChangedCount = -1   // rebuild the lens distortion for the new size
     }
@@ -205,10 +207,12 @@ final class S3Renderer: NSObject, MTKViewDelegate, BenchRenderer {
         return out
     }
 
-    /// Copies an SDK-owned parameter buffer and frees it.
-    func take(_ buffer: UnsafeMutablePointer<UInt8>?, _ size: Int32) -> [UInt8]? {
+    /// Copies a parameter buffer from the SDK. `owned`: the caller must free it (saved params are a new
+    /// allocation; the Cardboard v1 params point into a static buffer the SDK keeps, which must NOT be freed:
+    /// freeing it corrupted the heap and the next rebuild crashed in LensDistortion::CalculateFov).
+    func take(_ buffer: UnsafeMutablePointer<UInt8>?, _ size: Int32, owned: Bool) -> [UInt8]? {
         guard let buffer else { return nil }
-        defer { CardboardQrCode_destroy(buffer) }
+        defer { if owned { CardboardQrCode_destroy(buffer) } }
         return size > 0 ? Array(UnsafeBufferPointer(start: buffer, count: Int(size))) : nil
     }
 
@@ -220,12 +224,12 @@ final class S3Renderer: NSObject, MTKViewDelegate, BenchRenderer {
             return (Self.wideParams, "generic wide (60°)")
         case .auto:
             CardboardQrCode_getSavedDeviceParams(&buffer, &size)
-            if let saved = take(buffer, size) { return (saved, "scanned viewer") }
+            if let saved = take(buffer, size, owned: true) { return (saved, "scanned viewer") }
             fallthrough
         case .v1:
             buffer = nil; size = 0
             CardboardQrCode_getCardboardV1DeviceParams(&buffer, &size)
-            return take(buffer, size).map { ($0, "Cardboard v1 (40°)") }
+            return take(buffer, size, owned: false).map { ($0, "Cardboard v1 (40°)") }
         }
     }
 
