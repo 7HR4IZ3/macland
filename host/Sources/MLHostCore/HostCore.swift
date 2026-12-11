@@ -97,13 +97,29 @@ public final class HostCore: ServerDelegate {
         var frame: PixelImage? { get { lock.lock(); defer { lock.unlock() }; return _frame } set { lock.lock(); _frame = newValue; lock.unlock() } }
     }
 
-    public init(options: HostOptions = HostOptions()) {
+    /// Makes or loads the host's TLS identity and paired-devices list (D35, D79).
+    public init(options: HostOptions = HostOptions()) throws {
         self.options = options
-        server = Server(queue: queue)
+        let name = Host.current().localizedName ?? "Mac"
+        let identity = try HostIdentity.loadOrCreate(name: name)
+        server = Server(queue: queue, identity: identity, auth: Authenticator(fingerprint: identity.fingerprint), hostName: name)
         server.delegate = self
+        server.onAuth = { [weak self] device, result, remote in
+            // Device IDs only: names can be personal.
+            self?.log("device \(device.prefix(12)) from \(remote): \(result)")
+        }
         server.styles = StyleLookup(style: { TextStyleTable.shared.style($0) }, font: { TextStyleTable.shared.font($0) })
         server.blobs = { [blobs] in blobs.get($0) }
         observers = AppObservers { [weak self] pid, element, name in self?.queue.async { self?.appChanged(pid, element, name) } }
+    }
+
+    /// Opens a pairing window (~2 minutes) and returns the pairing QR's link (D79).
+    public func openPairing(seconds: TimeInterval = 120) -> String {
+        queue.sync {
+            let secret = server.auth.openPairing(seconds: seconds)
+            return PairingLink.make(hostName: server.hostName, addresses: PairingLink.localAddresses(), port: options.port,
+                                    fingerprint: server.identity.fingerprint, secret: secret)
+        }
     }
 
     public func start() throws {

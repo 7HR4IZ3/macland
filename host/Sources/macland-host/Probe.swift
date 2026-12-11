@@ -1,10 +1,24 @@
 // `macland-host probe`: a tiny client for checking a running host end to end (D82). It applies
 // snapshots and patches to a node table, presses buttons found by label, and reports what came back.
 
+import CryptoKit
 import Foundation
 import ImageIO
 import MLProtocol
+import MLServer
 import Network
+
+/// The probe as a paired device (D79): its key and the host's pinned fingerprint, in
+/// ~/Library/Application Support/MACLand/probe.json (0600).
+struct ProbeCredentials: Codable {
+    var deviceID: String
+    var privateKey: Data      // P-256 raw
+    var fingerprint: Data
+    static let file = SupportFiles.directory.appendingPathComponent("probe.json")
+    static func load() -> ProbeCredentials? { (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(ProbeCredentials.self, from: $0) } }
+    func save() throws { try JSONEncoder().encode(self).write(to: Self.file, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.file.path) }
+}
 
 final class Probe {
     let app: String, labels: [String], port: UInt16
@@ -23,8 +37,25 @@ final class Probe {
     var requested = Set<Data>()
     var blobs: [Data: MLBlob] = [:]
     var log: [String] = []
+    var auth: MLAuthResult?
+    let pairLink: String?
 
-    init(app: String, labels: [String], port: UInt16) { self.app = app; self.labels = labels; self.port = port }
+    init(app: String, labels: [String], port: UInt16, pairLink: String?) {
+        self.app = app; self.labels = labels; self.port = port; self.pairLink = pairLink
+    }
+
+    /// TLS 1.3 that accepts only the certificate with the pinned fingerprint (D35).
+    static func tls(pinning fingerprint: Data) -> NWParameters {
+        let tls = NWProtocolTLS.Options()
+        sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv13)
+        sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, trust, complete in
+            let t = sec_trust_copy_ref(trust).takeRetainedValue()
+            guard let leaf = (SecTrustCopyCertificateChain(t) as? [SecCertificate])?.first else { return complete(false) }
+            complete(Data(SHA256.hash(data: SecCertificateCopyData(leaf) as Data)) == fingerprint)
+        }, DispatchQueue(label: "probe.tls"))
+        let tcp = NWProtocolTCP.Options(); tcp.noDelay = true
+        return NWParameters(tls: tls, tcp: tcp)
+    }
 
     func send(_ fill: () throws -> Void) {
         try? fill()
@@ -42,6 +73,7 @@ final class Probe {
     func handle(_ m: Message) {
         switch m {
         case .control(let c):
+            if case .welcome(let w)? = c.msg { auth = w.auth }
             if case .windowList(let l)? = c.msg, let w = l.windows.first(where: { $0.appName.lowercased() == app || $0.bundleID.lowercased() == app }) {
                 windowID = w.windowID
                 var s = MLSubscribe(); s.windowID = w.windowID; s.detail = .full
@@ -105,12 +137,35 @@ final class Probe {
     }
 
     func run() -> Bool {
-        conn = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
+        var h = MLHello(); h.protocol.major = ProtocolInfo.major; h.protocol.minor = ProtocolInfo.minor
+        h.capabilities = [.textEdits, .styles, .pixelPatches, .imagePng, .imageJpeg]
+        let creds: ProbeCredentials
+        if let link = pairLink {
+            // Pairing (D79): a new device key; the secret proves this device scanned the QR.
+            guard let l = PairingLink.parse(link) else { print("not a pairing link"); return false }
+            let key = P256.Signing.PrivateKey()
+            creds = ProbeCredentials(deviceID: "probe-" + UUID().uuidString.prefix(8).lowercased(), privateKey: key.rawRepresentation, fingerprint: l.fingerprint)
+            var p = MLPairing(); p.secret = l.secret; p.publicKey = key.publicKey.x963Representation; p.deviceName = "macland-host probe"
+            h.pair = p
+        } else {
+            guard let c = ProbeCredentials.load(), let key = try? P256.Signing.PrivateKey(rawRepresentation: c.privateKey) else {
+                print("not paired: run `macland-host serve --pair` and pass its link with --pair"); return false
+            }
+            creds = c
+            h.authTimeMs = UInt64(Date().timeIntervalSince1970 * 1000)
+            let msg = DeviceAuth.message(fingerprint: c.fingerprint, deviceID: c.deviceID, timeMs: h.authTimeMs)
+            h.authSignature = (try? key.signature(for: msg).derRepresentation) ?? Data()
+        }
+        h.deviceID = creds.deviceID
+        conn = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: Self.tls(pinning: creds.fingerprint))
         conn.start(queue: queue)
         receive()
-        var h = MLHello(); h.protocol.major = ProtocolInfo.major; h.protocol.minor = ProtocolInfo.minor
-        h.capabilities = [.textEdits, .styles, .pixelPatches, .imagePng, .imageJpeg]; h.deviceID = "probe"
         queue.sync { send { try out.send(control: .with { $0.hello = h }) } }
+        guard wait(5, until: { auth != nil }) else { print("no welcome (TLS failed or certificate doesn't match the pin)"); return false }
+        let result = queue.sync { auth! }
+        print("auth: \(result)")
+        guard result == .ok || result == .paired else { return false }
+        if result == .paired { try? creds.save() }
         guard wait(10, until: { !nodes.isEmpty }) else { print("no snapshot for \(app)"); return false }
         let t0 = Date()
         print(queue.sync { log.joined(separator: "\n") })

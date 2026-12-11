@@ -43,6 +43,29 @@ message Hello {                    // phone → Mac
   string locale = 7;
   bytes resume_token = 8;          // empty for a new session (D33)
   repeated WindowRev revs = 9;
+
+  // Device authentication (D79). A paired device signs DeviceAuth with its device key; the first
+  // connection after scanning the pairing QR carries `pair` instead.
+  Pairing pair = 10;
+  uint64 auth_time_ms = 11;        // Unix ms, part of what's signed; the host allows ±5 minutes
+  bytes auth_signature = 12;       // ECDSA P-256 / SHA-256 (DER) over DeviceAuth.message()
+}
+
+// First connection after scanning the pairing QR (D79). Sent over TLS with the host certificate
+// already checked against the QR's fingerprint, so the secret can go as it is.
+message Pairing {
+  bytes secret = 1;                // the QR's one-time secret (16 bytes, valid ~2 minutes)
+  bytes public_key = 2;            // device key: P-256, X9.63 uncompressed (65 bytes)
+  string device_name = 3;          // shown in the Mac's paired-devices list
+}
+
+enum AuthResult {
+  AUTH_RESULT_UNSPECIFIED = 0;
+  AUTH_RESULT_OK = 1;              // a paired device, signature checked
+  AUTH_RESULT_PAIRED = 2;          // pairing accepted: the device is now paired
+  AUTH_RESULT_UNPAIRED = 3;        // unknown device or revoked: pair again (a Goodbye follows)
+  AUTH_RESULT_BAD_SECRET = 4;      // wrong or expired pairing secret (a Goodbye follows)
+  AUTH_RESULT_BAD_SIGNATURE = 5;   // signature, clock or replay check failed (a Goodbye follows)
 }
 
 enum SessionStart {
@@ -76,6 +99,7 @@ message Welcome {                  // Mac → phone
   UpdateNeeded update_needed = 10; // set instead of a session when versions don't overlap
   string host_name = 11;           // the Mac's name, for pairing and messages (D118)
   repeated bytes wake_macs = 12;   // interface hardware addresses for Wake-on-LAN (D124)
+  AuthResult auth = 13;            // anything but OK or PAIRED ends the session (D79)
 }
 
 enum GoodbyeReason {

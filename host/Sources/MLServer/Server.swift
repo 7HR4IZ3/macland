@@ -2,8 +2,9 @@
 // connection so the lane scheduler decides what goes next (D29, D31), patches held and merged while a
 // window's snapshot is in flight (D30), ping/pong (D34), Bonjour `_macland._tcp` (D35).
 //
-// Plain TCP for now; TLS with the pinned pairing certificate (D35, D79) replaces it before release.
-// All session state lives on the server's queue; delegate calls arrive on it too.
+// TLS 1.3 with the host's own certificate, which clients pin at pairing (D35, D79). A session gets
+// nothing until its Hello passes the Authenticator: a paired device's signature, or the pairing
+// secret from the QR. All session state lives on the server's queue; delegate calls arrive on it too.
 
 import Foundation
 import MLProtocol
@@ -27,18 +28,27 @@ public final class Server {
     public var styles = StyleLookup.none
     /// Encoded pixel patches by hash, for BlobRequests (D13, D25).
     public var blobs: (Data) -> MLBlob? = { _ in nil }
+    public let identity: HostIdentity
+    public let auth: Authenticator
+    /// Pairing and authentication events, for the host's log and UI.
+    public var onAuth: (String, MLAuthResult, String) -> Void = { _, _, _ in }
     public private(set) var sessions: [Session] = []
     private var listener: NWListener?
     let log: (String) -> Void
 
-    public init(queue: DispatchQueue, hostName: String = Host.current().localizedName ?? "Mac", log: @escaping (String) -> Void = { print($0) }) {
-        self.queue = queue; self.hostName = hostName; self.log = log
+    public init(queue: DispatchQueue, identity: HostIdentity, auth: Authenticator,
+                hostName: String = Host.current().localizedName ?? "Mac", log: @escaping (String) -> Void = { print($0) }) {
+        self.queue = queue; self.identity = identity; self.auth = auth; self.hostName = hostName; self.log = log
     }
 
     /// Starts listening (and advertising over Bonjour unless `advertise` is false).
     public func start(port: UInt16, advertise: Bool = true) throws {
-        let params = NWParameters.tcp
-        (params.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options)?.noDelay = true
+        let tls = NWProtocolTLS.Options()
+        sec_protocol_options_set_local_identity(tls.securityProtocolOptions, sec_identity_create(identity.identity)!)
+        sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv13)
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        let params = NWParameters(tls: tls, tcp: tcp)
         let l = try NWListener(using: params, on: NWEndpoint.Port(rawValue: port)!)
         if advertise { l.service = NWListener.Service(name: hostName, type: "_macland._tcp") }
         l.newConnectionHandler = { [weak self] c in self?.accept(c) }
@@ -165,6 +175,16 @@ public final class Session {
             guard h.protocol.major == ProtocolInfo.major else {
                 w.updateNeeded = h.protocol.major < ProtocolInfo.major ? .client : .host
                 send(control: .with { $0.welcome = w })
+                return
+            }
+            let result = server.auth.check(h)
+            w.auth = result
+            server.onAuth(h.deviceID, result, remote)
+            guard result == .ok || result == .paired else {
+                send(control: .with { $0.welcome = w })
+                var g = MLGoodbye(); g.reason = .unpaired
+                send(control: .with { $0.goodbye = g })
+                server.queue.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.close("not authenticated: \(result)") }
                 return
             }
             hello = h

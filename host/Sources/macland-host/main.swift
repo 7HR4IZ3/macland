@@ -8,6 +8,7 @@ import AppKit
 import Foundation
 import MLCapture
 import MLHostCore
+import MLServer
 import MLProtocol
 
 setvbuf(stdout, nil, _IOLBF, 0)   // line-buffered logs even when piped
@@ -138,19 +139,50 @@ case "serve":
     o.advertise = !args.contains("--no-bonjour")
     o.verbose = args.contains("--verbose")
     o.pixels = !args.contains("--no-pixels")
-    let host = HostCore(options: o)
+    let host: HostCore
+    do { host = try HostCore(options: o) } catch { eprint("can't set up the host's certificate: \(error)"); exit(1) }
     do { try host.start() } catch { eprint("can't listen on port \(o.port): \(error)"); exit(1) }
-    print("MACLand host · protocol \(MLHostCoreInfo.protocolVersion) · port \(o.port)\(o.apps.isEmpty ? "" : " · apps: " + o.apps.sorted().joined(separator: ", "))")
+    print("MACLand host · protocol \(MLHostCoreInfo.protocolVersion) · port \(o.port) · TLS\(o.apps.isEmpty ? "" : " · apps: " + o.apps.sorted().joined(separator: ", "))")
     print("windows: \(host.queue.sync { host.windows(forListing: ()) })")
+    if args.contains("--pair") {
+        // Pairing (D79): scan the QR with the phone, or pass the link to desktop-sim / probe --pair.
+        let link = host.openPairing()
+        print("Pair a device within 2 minutes:")
+        print(QRCode.terminal(link) ?? "")
+        print("pairing link: \(link)")
+    } else if host.queue.sync(execute: { host.server.auth.devices.isEmpty }) {
+        print("No paired devices yet: run with --pair to pair one.")
+    }
     dispatchMain()
+case "devices":
+    // Paired devices (D79): id, name, when paired and last seen.
+    guard let id = try? HostIdentity.loadOrCreate(name: Host.current().localizedName ?? "Mac") else { eprint("no host identity"); exit(1) }
+    let auth = Authenticator(fingerprint: id.fingerprint)
+    if auth.devices.isEmpty { print("no paired devices") }
+    let f = ISO8601DateFormatter()
+    for d in auth.devices.values.sorted(by: { $0.pairedAt < $1.pairedAt }) {
+        print("\(d.id)\t\(d.name)\tpaired \(f.string(from: d.pairedAt))\tlast seen \(d.lastSeen.map(f.string) ?? "never")")
+    }
+    print("host certificate SHA-256: \(id.fingerprint.map { String(format: "%02x", $0) }.joined())")
+case "revoke":
+    // Removes a paired device (or all of them); it has to pair again (D79). Restart a running host to apply.
+    guard args.count >= 2, let id = try? HostIdentity.loadOrCreate(name: Host.current().localizedName ?? "Mac") else {
+        eprint("usage: macland-host revoke <device id|all>"); exit(1)
+    }
+    let auth = Authenticator(fingerprint: id.fingerprint)
+    let ids = args[1] == "all" ? Array(auth.devices.keys) : [args[1]]
+    var n = 0
+    for d in ids where auth.revoke(d) { n += 1 }
+    print("revoked \(n) device(s)")
 case "probe":
     // A minimal client (D82): connect, subscribe to one app's window, press buttons by label, and
     // check that patches bring the result. `probe <app> <label> [label…] [--port N]`
     guard args.count >= 3 else { eprint("usage: macland-host probe <app> <button label>… [--port N]"); exit(1) }
     let port = args.firstIndex(of: "--port").flatMap { UInt16(args[$0 + 1]) } ?? 7420
-    let labels = Array(args[2...]).filter { $0 != "--port" && UInt16($0) != port }
-    exit(Probe(app: args[1].lowercased(), labels: labels, port: port).run() ? 0 : 1)
+    let pair = args.firstIndex(of: "--pair").map { args[$0 + 1] }
+    let labels = Array(args[2...]).filter { $0 != "--port" && UInt16($0) != port && $0 != "--pair" && $0 != pair }
+    exit(Probe(app: args[1].lowercased(), labels: labels, port: port, pairLink: pair).run() ? 0 : 1)
 default:
-    eprint("usage: macland-host windows | capture <app or window id> [--seconds N] [--dump] | serve [--port 7420] [--apps A,B] [--verbose] [--no-bonjour] [--no-pixels]")
+    eprint("usage: macland-host windows | capture <app or window id> [--seconds N] [--dump] | serve [--port 7420] [--apps A,B] [--pair] [--verbose] [--no-bonjour] [--no-pixels] | devices | revoke <id|all> | probe <app> <labels…> [--port N] [--pair LINK]")
     exit(1)
 }

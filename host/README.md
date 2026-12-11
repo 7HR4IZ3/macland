@@ -34,11 +34,14 @@ swift build
 .build/debug/macland-host capture Calculator --dump                # read a window, print its tree, then each patch
 .build/debug/macland-host capture Finder --styles                  # also read text styles; prints the style table
 .build/debug/macland-host capture Finder --pixels                  # sample fills and icon patches from the window capture
-.build/debug/macland-host serve --apps calculator --verbose        # serve on port 7420 (Bonjour unless --no-bonjour)
-.build/debug/macland-host probe calculator "All Clear" 7 Multiply 6 Equals   # headless client: press buttons, check patches
-cd ../client && ./gradlew :desktop-sim:run                         # the desktop simulator against the real host
+.build/debug/macland-host serve --apps calculator --verbose --pair # serve on port 7420 (TLS, Bonjour unless --no-bonjour); --pair prints a pairing QR + link
+.build/debug/macland-host probe calculator "All Clear" 7 Multiply 6 Equals --pair 'LINK'   # headless client: pair, press buttons, check patches
+cd ../client && ./gradlew :desktop-sim:run --args="--pair 'LINK'"   # the desktop simulator: pair once, later runs need no --pair
+.build/debug/macland-host devices                                  # paired devices; `revoke <id|all>` removes them
 ```
+
+Pairing (D79, details in [cross-cutting.md](../docs/cross-cutting.md#pairing-d79)): the link is valid for 2 minutes and works once; after that clients sign their Hello with their device key. The host keeps its certificate and the paired devices in `~/Library/Application Support/MACLand` (0600); the simulator keeps its key and the Mac's pin in `~/.macland/desktop-sim`, the probe in `probe.json` next to the host's files. The link and QR contain the Mac's name and addresses, so don't post them.
 
 `--apps` limits the window list to some apps; the simulator subscribes to every listed window at full detail. Don't paste `capture --dump` output anywhere public: it contains window contents. `serve` asks for Screen Recording for fills and icons (D25); without it windows still stream, with `--no-pixels` it isn't asked.
 
-**Status:** Phase 2 exit reached on 2026-12-11 (see [roadmap](../docs/roadmap.md#phase-2-mac-host-core)): capture, server (plain TCP for now), action router and host core work against real apps. Builds and unit tests pass in CI (macOS runner).
+**Status:** Phase 2 exit reached on 2026-12-11 (see [roadmap](../docs/roadmap.md#phase-2-mac-host-core)): capture, server (TLS with QR pairing), action router and host core work against real apps. Builds and unit tests pass in CI (macOS runner).

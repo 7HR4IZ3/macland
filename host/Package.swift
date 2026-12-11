@@ -31,7 +31,7 @@ let package = Package(
             name: "MLHostCore",
             dependencies: ["MLProtocol", "MLCapture", "MLRouter", "MLServer", "MLInput"]
         ),
-        .executableTarget(name: "macland-host", dependencies: ["MLHostCore", "MLCapture", "MLProtocol"]),
+        .executableTarget(name: "macland-host", dependencies: ["MLHostCore", "MLCapture", "MLProtocol", "MLServer"]),
         .testTarget(name: "MLProtocolTests", dependencies: ["MLProtocol"]),
         .testTarget(name: "MLCaptureTests", dependencies: ["MLCapture", "MLProtocol", .product(name: "SwiftProtobuf", package: "swift-protobuf")]),
         .testTarget(name: "MLServerTests", dependencies: ["MLServer", "MLProtocol"]),
