@@ -370,3 +370,75 @@ final class StyleTests: XCTestCase {
         XCTAssertEqual(u.runs.map(\.style), [1])
     }
 }
+
+final class PixelTests: XCTestCase {
+    /// A 100×60-point window at 2 px/pt, origin (500, 300): grey background, a white sidebar on the left
+    /// (0–30 pt), and a 16×16-pt red icon at (40, 10).
+    func frame() -> PixelImage {
+        let scale = 2, w = 100 * scale, h = 60 * scale
+        var data = Data(count: w * h * 4)
+        data.withUnsafeMutableBytes { b in
+            for y in 0..<h { for x in 0..<w {
+                let i = (y * w + x) * 4
+                var (r, g, bl): (UInt8, UInt8, UInt8) = (0x80, 0x80, 0x80)
+                if x < 30 * scale { (r, g, bl) = (0xFF, 0xFF, 0xFF) }
+                if x >= 40 * scale && x < 56 * scale && y >= 10 * scale && y < 26 * scale { (r, g, bl) = (0xFF, 0, 0) }
+                b[i] = bl; b[i + 1] = g; b[i + 2] = r; b[i + 3] = 0xFF   // BGRA
+            } }
+        }
+        return PixelImage(width: w, height: h, bytesPerRow: w * 4, data: data, scale: 2, origin: CGPoint(x: 500, y: 300))
+    }
+
+    func tree() -> CNode {
+        let win = CNode(kind: .window, frame: CGRect(x: 500, y: 300, width: 100, height: 60)); win.id = 1
+        let sidebar = CNode(kind: .group, label: "Sidebar", frame: CGRect(x: 500, y: 300, width: 30, height: 60)); sidebar.id = 2
+        let content = CNode(kind: .group, label: "Content", frame: CGRect(x: 530, y: 300, width: 70, height: 60)); content.id = 3
+        let icon = CNode(kind: .button, label: "Share", frame: CGRect(x: 540, y: 310, width: 16, height: 16)); icon.id = 4   // no title
+        let titled = CNode(kind: .button, label: "OK", frame: CGRect(x: 570, y: 310, width: 20, height: 16)); titled.id = 5
+        titled.hasTitle = true
+        content.children = [icon, titled]
+        win.children = [sidebar, content]
+        return win
+    }
+
+    func testFillsDifferFromTheParentAndIconsArePatches() throws {
+        let store = BlobStore()
+        let f = PixelSampler.sample(frame(), PixelSampler.regions(tree()), store: store)
+        XCTAssertEqual(f[1]?.fill, 0x808080FF)             // window: grey (the sidebar is a smaller share)
+        XCTAssertEqual(f[2]?.fill, 0xFFFFFFFF)             // sidebar differs: white
+        XCTAssertNil(f[3])                                 // content is grey like the window: no fill
+        XCTAssertEqual(f[4]?.icon.count, 16)               // icon-only button: a patch
+        XCTAssertEqual(f[5]?.icon, nil)                    // titled button: drawn, not patched
+        let blob = try XCTUnwrap(store.get(f[4]!.icon))
+        XCTAssertEqual(blob.format, .png)
+        XCTAssertEqual([blob.width, blob.height], [32, 32])
+        XCTAssertEqual(store.count, 1)
+
+        // The same pixels give the same hash and aren't stored twice.
+        let again = PixelSampler.sample(frame(), PixelSampler.regions(tree()), store: store)
+        XCTAssertEqual(again[4]?.icon, f[4]?.icon)
+        XCTAssertEqual(store.count, 1)
+    }
+
+    func testTrackerSendsOnlyChangedPixels() throws {
+        let t = WindowTracker(windowID: 9)
+        _ = t.update(tree())
+        let p = try XCTUnwrap(t.setPixels([1: PixelFields(fill: 0x808080FF), 4: PixelFields(icon: Data([1, 2]))]))
+        XCTAssertEqual(p.ops.count, 2)
+        XCTAssertNil(t.setPixels([1: PixelFields(fill: 0x808080FF), 4: PixelFields(icon: Data([1, 2]))]))
+        // A fresh AX read keeps the pixels (no ops), and a cleared fill is an update to 0.
+        guard case .unchanged = t.update(tree()) else { return XCTFail("pixels should survive a read") }
+        let cleared = try XCTUnwrap(t.setPixels([4: PixelFields(icon: Data([1, 2]))]))
+        guard case .update(let u)? = cleared.ops.first?.op else { return XCTFail() }
+        XCTAssertEqual(u.id, 1); XCTAssertTrue(u.hasFill); XCTAssertEqual(u.fill, 0)
+    }
+
+    func testBlobStoreDropsLeastRecentlyUsed() {
+        let s = BlobStore(limit: 10)
+        func blob(_ h: UInt8) -> MLBlob { var b = MLBlob(); b.hash = Data([h]); b.data = Data(count: 4); return b }
+        s.put(blob(1)); s.put(blob(2))
+        _ = s.get(Data([1]))
+        s.put(blob(3))                                   // 12 bytes > 10: drops 2, the least recently used
+        XCTAssertTrue(s.contains(Data([1]))); XCTAssertFalse(s.contains(Data([2]))); XCTAssertTrue(s.contains(Data([3])))
+    }
+}

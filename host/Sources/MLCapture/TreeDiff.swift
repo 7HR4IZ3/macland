@@ -88,6 +88,8 @@ public enum TreeDiff {
         if o.totalRows != n.totalRows { u.totalRows = n.totalRows; changed = true }
         if o.customActions != n.customActions && !n.customActions.isEmpty { u.customActions = n.customActions; changed = true }
         if o.style != n.style { u.style = n.style; changed = true }
+        if o.fill != n.fill { u.fill = n.fill; changed = true }
+        if o.icon != n.icon { u.iconHash = n.icon; changed = true }
         if o.runs != n.runs {
             // An empty repeated field means "unchanged", so plain text again is one run over everything.
             u.runs = n.runs.isEmpty ? CNode.protoRuns([.init(len: UInt32(n.value.textLength), style: n.style)]) : CNode.protoRuns(n.runs)

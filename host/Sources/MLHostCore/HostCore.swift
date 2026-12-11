@@ -29,6 +29,9 @@ public struct HostOptions {
     /// Never streamed (D27): listed as excluded placeholders.
     public var excluded: Set<String> = ["com.apple.keychainaccess", "com.1password.1password", "com.agilebits.onepassword7"]
     public var backgroundCheck: TimeInterval = 1.0
+    /// Fills and pixel patches from a low-res capture of each full-detail window (D16, D25). Needs
+    /// Screen Recording; without it windows still stream, with default colours and no icons.
+    public var pixels = true
     public var verbose = false
     public init() {}
 }
@@ -43,6 +46,8 @@ public final class HostCore: ServerDelegate {
     var order: [UInt32] = []
     var captures: [UInt32: Capture] = [:]
     var timers: [DispatchSourceTimer] = []
+    public let blobs = BlobStore()
+    var pixelsAllowed = false
 
     /// One subscribed window.
     final class Capture {
@@ -59,7 +64,31 @@ public final class HostCore: ServerDelegate {
         /// Text styles (D15, D19): read from the second read on, so structure arrives first; cached
         /// per element until its text changes.
         let styles = StyleCache()
-        init(info: MLWindowInfo) { self.info = info; tracker = WindowTracker(windowID: info.windowID) }
+        /// Pixels (D25): the stream, the clients' resolutions, and what the sampler works from.
+        var stream: WindowStream?
+        var pixelsPerPoint: [ObjectIdentifier: Float] = [:]
+        let pixelQueue: DispatchQueue
+        let pixels = PixelState()
+        init(info: MLWindowInfo) {
+            self.info = info; tracker = WindowTracker(windowID: info.windowID)
+            pixelQueue = DispatchQueue(label: "dev.macland.pixels.\(info.windowID)", qos: .utility)
+        }
+        deinit { stream?.stop() }
+
+        /// The highest resolution any subscriber asked for, within 0.5–2 pixels per point (1 if unset).
+        var scale: CGFloat {
+            let v = pixelsPerPoint.values.filter { $0 > 0 }.max() ?? 1
+            return CGFloat(min(2, max(0.5, v)))
+        }
+    }
+
+    /// The sampler's inputs, shared between the host queue (regions) and the pixel queue (frames).
+    final class PixelState: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _regions: [PixelRegion] = []
+        private var _frame: PixelImage?
+        var regions: [PixelRegion] { get { lock.lock(); defer { lock.unlock() }; return _regions } set { lock.lock(); _regions = newValue; lock.unlock() } }
+        var frame: PixelImage? { get { lock.lock(); defer { lock.unlock() }; return _frame } set { lock.lock(); _frame = newValue; lock.unlock() } }
     }
 
     public init(options: HostOptions = HostOptions()) {
@@ -67,11 +96,16 @@ public final class HostCore: ServerDelegate {
         server = Server(queue: queue)
         server.delegate = self
         server.styles = StyleLookup(style: { TextStyleTable.shared.style($0) }, font: { TextStyleTable.shared.font($0) })
+        server.blobs = { [blobs] in blobs.get($0) }
         observers = AppObservers { [weak self] pid in self?.queue.async { self?.appChanged(pid) } }
     }
 
     public func start() throws {
         AppQueues.setTimeout()
+        if options.pixels {
+            pixelsAllowed = WindowStream.permitted || WindowStream.requestPermission()
+            if !pixelsAllowed { log("Screen Recording is off: windows stream without sampled colours and icons (System Settings → Privacy & Security → Screen Recording)") }
+        }
         try server.start(port: options.port, advertise: options.advertise)
         queue.sync { refreshWindows() }
         every(1.0) { [weak self] in self?.refreshWindows() }
@@ -126,19 +160,23 @@ public final class HostCore: ServerDelegate {
     /// "id app" for each listed window, for logs (no titles: they can be personal).
     public func windows(forListing: Void) -> String { order.compactMap { windows[$0] }.map { "\($0.windowID) \($0.appName)" }.joined(separator: ", ") }
 
-    public func session(_ s: Session, subscribe windowID: UInt32, detail: MLDetail) {
-        if detail == .off {
+    public func session(_ s: Session, subscribe sub: MLSubscribe) {
+        let windowID = sub.windowID
+        if sub.detail == .off {
             captures[windowID]?.subscribers.removeAll { $0 === s }
+            captures[windowID]?.pixelsPerPoint[ObjectIdentifier(s)] = nil
             if captures[windowID]?.subscribers.isEmpty == true { captures[windowID] = nil }
             return
         }
         guard let info = windows[windowID], !info.excluded else { return }
-        if options.verbose { log("window \(windowID): subscribed (\(detail))") }
+        if options.verbose { log("window \(windowID): subscribed (\(sub.detail))") }
         let c = captures[windowID] ?? Capture(info: info)
         captures[windowID] = c
         if !c.subscribers.contains(where: { $0 === s }) { c.subscribers.append(s) }
+        c.pixelsPerPoint[ObjectIdentifier(s)] = sub.pixelsPerPoint
         observers.watch(info.pid)
         if let snap = c.tracker.snapshot() { s.send(snapshot: snap) } else { read(windowID) }
+        startPixels(c)
     }
 
     public func session(_ s: Session, resync windowID: UInt32) {
@@ -148,6 +186,7 @@ public final class HostCore: ServerDelegate {
     public func sessionClosed(_ s: Session) {
         for (id, c) in captures {
             c.subscribers.removeAll { $0 === s }
+            c.pixelsPerPoint[ObjectIdentifier(s)] = nil
             if c.subscribers.isEmpty { captures[id] = nil }
         }
     }
@@ -238,7 +277,9 @@ public final class HostCore: ServerDelegate {
             }
             c.droppedReads = 0
             if stats.elements <= 1 && stats.errors > 0 { c.element = nil }   // window gone or recreated: look it up again
-            switch c.tracker.update(tree) {
+            let change = c.tracker.update(tree)
+            if case .unchanged = change {} else { layoutChanged(c) }
+            switch change {
             case .unchanged:
                 break
             case .snapshot:
@@ -258,6 +299,55 @@ public final class HostCore: ServerDelegate {
             }
         }
         if c.readAgain { c.readAgain = false; read(windowID) }
+    }
+
+    // MARK: Pixels (D16, D25)
+
+    private func startPixels(_ c: Capture) {
+        guard pixelsAllowed else { return }
+        if let stream = c.stream { if let t = c.tracker.tree { stream.update(frame: t.frame, scale: c.scale) }; return }
+        let id = c.info.windowID
+        let stream = WindowStream(windowID: id, scale: c.scale, queue: c.pixelQueue, onFrame: { [weak self, weak c] image in
+            guard let c else { return }
+            c.pixels.frame = image
+            self?.sample(c)
+        }, onStop: { [weak self] reason in
+            self?.queue.async {
+                guard let self, let c = self.captures[id], c.stream != nil else { return }
+                c.stream = nil
+                if self.options.verbose { self.log("window \(id): pixel stream stopped: \(reason)") }
+            }
+        })
+        c.stream = stream
+        stream.start()
+    }
+
+    /// New layout: new regions for the sampler, which runs again on the last frame (the frame for a
+    /// layout change often arrives before the AX read that sees it).
+    private func layoutChanged(_ c: Capture) {
+        guard let tree = c.tracker.tree, c.stream != nil else { return }
+        c.pixels.regions = PixelSampler.regions(tree)
+        c.stream?.update(frame: tree.frame, scale: c.scale)
+        c.pixelQueue.async { [weak self, weak c] in if let c { self?.sample(c) } }
+    }
+
+    /// On the pixel queue: sample the last frame, then publish what changed on the host queue.
+    private func sample(_ c: Capture) {
+        guard let image = c.pixels.frame else { return }
+        let regions = c.pixels.regions
+        guard !regions.isEmpty else { return }
+        let t0 = DispatchTime.now().uptimeNanoseconds
+        let fields = PixelSampler.sample(image, regions, store: blobs)
+        let ms = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
+        queue.async { [weak self, weak c] in
+            guard let self, let c, self.captures[c.info.windowID] === c, let p = c.tracker.setPixels(fields) else { return }
+            c.subscribers.forEach { $0.send(patch: p) }
+            if self.options.verbose {
+                let icons = fields.values.filter { !$0.icon.isEmpty }.count, fills = fields.values.filter { $0.fill != 0 }.count
+                self.log(String(format: "window %d: rev %d, pixels: %d updates (%d fills, %d patches; %d blobs, %d KB), %.1f ms",
+                                c.info.windowID, p.rev, p.ops.count, fills, icons, self.blobs.count, self.blobs.totalBytes / 1024, ms))
+            }
+        }
     }
 
     /// Without Screen Recording the window server gives no titles; use the AX title (D20).

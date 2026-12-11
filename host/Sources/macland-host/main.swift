@@ -2,7 +2,7 @@
 //
 //   macland-host windows                       on-screen windows (window server list, D20)
 //   macland-host capture <app or window id>    read a window, then re-read every 0.5 s and print each patch
-//          [--seconds N] [--dump] [--trace] [--styles]
+//          [--seconds N] [--dump] [--trace] [--styles] [--pixels]
 
 import AppKit
 import Foundation
@@ -96,9 +96,27 @@ case "capture":
         }
     }
     if args.contains("--dump") { var printed = 0; describe(tree, printed: &printed) }
+    var pixelStream: WindowStream?
+    if args.contains("--pixels") {
+        // Fills and patches from the window capture (D16, D25): counts and timings only.
+        print("screen recording: \(WindowStream.permitted ? "on" : "off")")
+        let store = BlobStore()
+        let regions = PixelSampler.regions(tree)
+        var frames = 0
+        pixelStream = WindowStream(windowID: info.windowID, scale: 2, queue: DispatchQueue(label: "pixels"), onFrame: { image in
+            frames += 1
+            let t0 = DispatchTime.now().uptimeNanoseconds
+            let f = PixelSampler.sample(image, regions, store: store)
+            let ms = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
+            print(String(format: "frame %d: %d×%d px, %d fills, %d patches, %d blobs (%d KB), %.1f ms", frames, image.width, image.height,
+                         f.values.filter { $0.fill != 0 }.count, f.values.filter { !$0.icon.isEmpty }.count, store.count, store.totalBytes / 1024, ms))
+        }, onStop: { print("pixel stream stopped: \($0)") })
+        pixelStream?.start()
+    }
     let end = Date().addingTimeInterval(seconds)
     while Date() < end {
         Thread.sleep(forTimeInterval: 0.5)
+        if pixelStream != nil { continue }   // pixels only: no re-reads
         let (fresh, s) = AXReader.read(element, options: readOpts)
         if withStyles && s.styleReads > 0 { print(String(format: "         %d style reads, %.1f ms", s.styleReads, s.styleMs)) }
         switch tracker.update(fresh) {
@@ -119,6 +137,7 @@ case "serve":
     }
     o.advertise = !args.contains("--no-bonjour")
     o.verbose = args.contains("--verbose")
+    o.pixels = !args.contains("--no-pixels")
     let host = HostCore(options: o)
     do { try host.start() } catch { eprint("can't listen on port \(o.port): \(error)"); exit(1) }
     print("MACLand host · protocol \(MLHostCoreInfo.protocolVersion) · port \(o.port)\(o.apps.isEmpty ? "" : " · apps: " + o.apps.sorted().joined(separator: ", "))")
@@ -132,6 +151,6 @@ case "probe":
     let labels = Array(args[2...]).filter { $0 != "--port" && UInt16($0) != port }
     exit(Probe(app: args[1].lowercased(), labels: labels, port: port).run() ? 0 : 1)
 default:
-    eprint("usage: macland-host windows | capture <app or window id> [--seconds N] [--dump] | serve [--port 7420] [--apps A,B] [--verbose] [--no-bonjour]")
+    eprint("usage: macland-host windows | capture <app or window id> [--seconds N] [--dump] | serve [--port 7420] [--apps A,B] [--verbose] [--no-bonjour] [--no-pixels]")
     exit(1)
 }

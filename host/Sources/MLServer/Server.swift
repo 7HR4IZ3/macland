@@ -12,7 +12,7 @@ import Network
 public protocol ServerDelegate: AnyObject {
     /// Current window list for a new session.
     func windows(for session: Session) -> [MLWindowInfo]
-    func session(_ s: Session, subscribe windowID: UInt32, detail: MLDetail)
+    func session(_ s: Session, subscribe: MLSubscribe)
     func session(_ s: Session, resync windowID: UInt32)
     /// The delegate must answer with `s.ack(...)` (D74: immediately after performing).
     func session(_ s: Session, action: MLAction)
@@ -25,6 +25,8 @@ public final class Server {
     public let hostName: String
     /// Where sessions look up the style and font table entries that nodes reference (D15).
     public var styles = StyleLookup.none
+    /// Encoded pixel patches by hash, for BlobRequests (D13, D25).
+    public var blobs: (Data) -> MLBlob? = { _ in nil }
     public private(set) var sessions: [Session] = []
     private var listener: NWListener?
     let log: (String) -> Void
@@ -88,6 +90,8 @@ public final class Session {
     private var held: [UInt32: MLPatch] = [:]
     private var snapshotRev: [UInt32: UInt32] = [:]
     private var tables = SessionTables()
+    /// Blob message IDs in flight by hash, so a BlobCancel can drop the rest of one (D13).
+    private var blobsInFlight: [Data: UInt64] = [:]
 
     init(connection: NWConnection, server: Server) {
         self.connection = connection; self.server = server
@@ -169,8 +173,10 @@ public final class Session {
             w.start = .new
             w.hostTimeUs = UInt64(Date().timeIntervalSince1970 * 1e6)
             w.hostName = server.hostName
-            w.capabilities = h.capabilities.filter { $0 == .textEdits || $0 == .styles }
+            let offered: Set<MLCapability> = [.textEdits, .styles, .pixelPatches, .imagePng, .imageJpeg]
+            w.capabilities = h.capabilities.filter { offered.contains($0) }
             tables.enabled = h.capabilities.contains(.styles)
+            tables.pixels = h.capabilities.contains(.pixelPatches)
             tables.lookup = server.styles
             send(control: .with { $0.welcome = w })
             var list = MLWindowList()
@@ -180,13 +186,22 @@ public final class Session {
             guard hello != nil else { return }
             if s.detail == .off { subscribed.remove(s.windowID); held[s.windowID] = nil; inFlight[s.windowID] = nil; tables.forget(s.windowID) }
             else { subscribed.insert(s.windowID) }
-            server.delegate?.session(self, subscribe: s.windowID, detail: s.detail)
+            server.delegate?.session(self, subscribe: s)
         case .resync(let r)?:
             if subscribed.contains(r.windowID) { server.delegate?.session(self, resync: r.windowID) }
         case .ping(let p)?:
             let t = UInt64(Date().timeIntervalSince1970 * 1e6)
             var pong = MLPong(); pong.t0ClientUs = p.t0ClientUs; pong.t1HostRecvUs = t; pong.t2HostSendUs = t
             send(control: .with { $0.pong = pong })
+        case .blobRequest(let r)?:
+            guard hello != nil, tables.pixels else { return }
+            for hash in r.hashes where blobsInFlight[hash] == nil {
+                guard let b = server.blobs(hash) else { continue }   // gone from the store: the next frame re-adds it
+                blobsInFlight[hash] = try? out.send(blob: b)
+            }
+            pump()
+        case .blobCancel(let r)?:
+            for hash in r.hashes { if let id = blobsInFlight.removeValue(forKey: hash) { _ = out.cancel(.blob, messageID: id) } }
         case .goodbye?:
             close("client said goodbye")
         default:
@@ -250,6 +265,7 @@ public final class Session {
         guard open, !sending, !out.isEmpty else { return }
         var buf: [UInt8] = []
         while buf.count < 64 * 1024, let f = out.poll() {
+            if f.lane == .blob && f.isLast, let h = blobsInFlight.first(where: { $0.value == f.messageID })?.key { blobsInFlight[h] = nil }
             if f.lane == .snapshot && f.isLast, let w = inFlight.first(where: { $0.value == f.messageID })?.key {
                 inFlight[w] = nil
                 if let h = held.removeValue(forKey: w) { var p = h; tables.prepare(&p); try? out.send(patch: p) }

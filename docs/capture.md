@@ -101,7 +101,13 @@ Built in `host/Sources/MLCapture` and `MLHostCore`; `macland-host capture <app>`
   - The system font's private names (`.SFNS-Semibold`) don't resolve through CoreText (it falls back to Times), so its weight and slant come from the name's suffix.
   - SwiftUI apps expose many labels only as button titles (System Settings' sidebar is cells holding labeled buttons, with no text elements), so there's no attributed string to read: those take the component set's default style for the kind (D137).
 - **Partial first reads are dropped too** (Activity Monitor timed out on the window itself once and produced a 1-node snapshot).
-- **Next:** colour sampling and pixel patches (D16, D25); re-read only the notified element's subtree (§3.2) instead of the whole window; let actions jump queued reads (D74), which today wait behind a running read.
+- **Fills and pixel patches (D16, D25) work:** one ScreenCaptureKit stream per subscribed window, at the highest resolution a subscriber asked for (0.5–2 px/pt, `Subscribe.pixels_per_point`) and at most 2 fps; idle frames (nothing changed) are skipped. Each frame and each layout change re-samples the last frame:
+  - **fills:** the dominant colour of containers and controls (binned at 5 bits per channel, ≥ 40% of a ≤ 24×24 sample grid), sent only where it differs from the colour behind;
+  - **patches:** images, opaque regions and icon-only controls (no AXTitle, ≤ 64 pt, no children) are cut out, hashed (SHA-256 of the top 5 bits per channel, so translucent backgrounds blending what's behind the window don't make new patches), and encoded as PNG (≤ 256 px) or JPEG; nodes carry the hash and clients fetch blobs with `BlobRequest` from a 64 MB LRU store.
+  - Pixels are kept per node ID across AX reads, and change through their own patches. Clients get fills with the styles capability and patch hashes with the pixel-patches capability (D96).
+  - Measured (release build, 2 px/pt): Finder 1840×928 px frames, 8 fills and 40 patches (20 unique, 24 KB), 4–15 ms per frame after the first (~150 ms with the PNG encoding); Activity Monitor 11 fills and 7 patches in 6–9 ms. Debug builds are 5–10× slower. The first frame arrives ~2–3 s after the stream starts.
+  - ScreenCaptureKit's `contentRect` is in points while the buffer is in pixels (and `scaleFactor` reported 1 on a Retina display), so pixels per point come from the configured scale × `contentScale`.
+- **Next:** re-read only the notified element's subtree (§3.2) instead of the whole window; let actions jump queued reads (D74), which today wait behind a running read.
 
 ## Tuning checklist (from spike S1)
 

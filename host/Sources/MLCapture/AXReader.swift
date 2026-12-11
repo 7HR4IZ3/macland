@@ -158,7 +158,9 @@ public final class AXReader {
         n.role = role
         n.variant = variant
         n.identifier = a[Attr.identifier] as? String
-        n.label = AX.clean(a[Attr.title], max: 500) ?? AX.clean(a[Attr.description], max: 500)
+        let title = AX.clean(a[Attr.title], max: 500)
+        n.hasTitle = title != nil
+        n.label = title ?? AX.clean(a[Attr.description], max: 500)
         n.help = AX.clean(a[Attr.help], max: 500)
         n.placeholder = AX.clean(a[Attr.placeholder], max: 200)
         if AX.bool(a[Attr.enabled]) == false { n.flags.insert(.disabled) }

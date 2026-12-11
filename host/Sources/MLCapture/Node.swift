@@ -87,6 +87,9 @@ public final class CNode {
     /// Text style table ID (D15; 0 = the kind's default) and runs for mixed text, from 0, in UTF-16 units.
     public var style: UInt32 = 0
     public var runs: [StyledText.Run] = []
+    /// From the window capture (D16, D25), kept per ID by WindowTracker: background and patch hash.
+    public var fill: UInt32 = 0
+    public var icon = Data()
     /// Absolute frame in screen points.
     public var frame: CGRect = .zero
     public var children: [CNode] = []
@@ -95,6 +98,8 @@ public final class CNode {
     public var ref: ElementRef?
     public var role: String = ""
     public var identifier: String?
+    /// The label came from AXTitle (shown text) rather than AXDescription (icon-only controls).
+    public var hasTitle = false
     public var customActions: [String] = []
 
     public init(kind: MLKind, label: String? = nil, value: NodeValue = .none, frame: CGRect = .zero, children: [CNode] = []) {
@@ -138,6 +143,8 @@ public final class CNode {
         if !customActions.isEmpty { n.customActions = customActions }
         if style != 0 { n.style = style }
         if !runs.isEmpty { n.runs = Self.protoRuns(runs) }
+        if fill != 0 { n.fill = fill }
+        if !icon.isEmpty { n.iconHash = icon }
         return n
     }
 

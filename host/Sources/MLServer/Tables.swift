@@ -3,7 +3,8 @@
 // keeps this right across lanes: a window's patches never overtake its snapshot (D30), but another
 // window's messages may.
 //
-// Clients without CAPABILITY_STYLES get no tables and no style fields (D96).
+// Clients without CAPABILITY_STYLES get no tables and no style or fill fields, and clients without
+// CAPABILITY_PIXEL_PATCHES no patch hashes (D96).
 
 import MLProtocol
 
@@ -16,6 +17,7 @@ public struct StyleLookup {
 
 struct SessionTables {
     var enabled = false
+    var pixels = false
     var lookup = StyleLookup.none
     private var sentStyles: [UInt32: Set<UInt32>] = [:]
     private var sentFonts: [UInt32: Set<UInt32>] = [:]
@@ -25,7 +27,8 @@ struct SessionTables {
     /// Adds the entries the snapshot's nodes use (all of them: a snapshot starts the window over).
     mutating func prepare(_ s: inout MLSnapshot) {
         forget(s.windowID)
-        guard enabled else { s.nodes = s.nodes.map(Self.stripped); return }
+        if !enabled || !pixels { s.nodes = s.nodes.map(strip) }
+        guard enabled else { return }
         var ids = Set<UInt32>()
         s.nodes.forEach { Self.collect($0, into: &ids) }
         (s.fonts, s.styles) = entries(ids, window: s.windowID)
@@ -37,9 +40,11 @@ struct SessionTables {
         for i in p.ops.indices {
             switch p.ops[i].op {
             case .insert(var ins)?:
-                if !enabled { ins.node = Self.stripped(ins.node); p.ops[i].op = .insert(ins) } else { Self.collect(ins.node, into: &ids) }
+                if !enabled || !pixels { ins.node = strip(ins.node); p.ops[i].op = .insert(ins) }
+                if enabled { Self.collect(ins.node, into: &ids) }
             case .update(let u)?:
-                if !enabled { p.ops[i].op = .update(Self.stripped(u)) } else { Self.collect(u, into: &ids) }
+                if !enabled || !pixels { p.ops[i].op = .update(strip(u)) }
+                if enabled { Self.collect(u, into: &ids) }
             default: break
             }
         }
@@ -68,11 +73,10 @@ struct SessionTables {
         for r in n.runs where r.style != 0 { ids.insert(r.style) }
     }
 
-    static func stripped(_ n: MLNode) -> MLNode {
-        guard n.hasStyle || !n.runs.isEmpty else { return n }
+    func strip(_ n: MLNode) -> MLNode {
         var m = n
-        m.clearStyle()
-        m.runs = []
+        if !enabled && (n.hasStyle || !n.runs.isEmpty || n.hasFill) { m.clearStyle(); m.runs = []; m.clearFill() }
+        if !pixels && n.hasIconHash { m.clearIconHash() }
         return m
     }
 }

@@ -85,7 +85,7 @@ public extension LaneScheduler {
     func send(control m: MLControlLane) throws { send(.control, try m.serializedBytes()) }
     func send(patch p: MLPatch) throws { var m = MLPatchLane(); m.patch = p; send(.patch, try m.serializedBytes()) }
     @discardableResult func send(snapshot s: MLSnapshot) throws -> UInt64 { send(.snapshot, try Messages.encodeSnapshot(s)) }
-    func send(blob b: MLBlob) throws { var m = MLBlobLane(); m.blob = b; send(.blob, try m.serializedBytes()) }
+    @discardableResult func send(blob b: MLBlob) throws -> UInt64 { var m = MLBlobLane(); m.blob = b; return send(.blob, try m.serializedBytes()) }
 }
 
 /// Frames → whole messages for one connection.

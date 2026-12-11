@@ -2,6 +2,7 @@
 // snapshots and patches to a node table, presses buttons found by label, and reports what came back.
 
 import Foundation
+import ImageIO
 import MLProtocol
 import Network
 
@@ -19,6 +20,8 @@ final class Probe {
     var patches = 0
     var styles: [UInt32: MLStyle] = [:]
     var fonts: [UInt32: MLFont] = [:]
+    var requested = Set<Data>()
+    var blobs: [Data: MLBlob] = [:]
     var log: [String] = []
 
     init(app: String, labels: [String], port: UInt16) { self.app = app; self.labels = labels; self.port = port }
@@ -47,6 +50,7 @@ final class Probe {
         case .snapshot(let s) where s.windowID == windowID:
             nodes = Dictionary(uniqueKeysWithValues: s.nodes.map { ($0.id, $0) }); rev = s.rev
             s.styles.forEach { styles[$0.id] = $0 }; s.fonts.forEach { fonts[$0.id] = $0 }
+            requestBlobs()
             log.append("snapshot rev \(s.rev): \(s.nodes.count) nodes")
         case .patch(let p) where p.windowID == windowID:
             guard p.baseRev == rev else { log.append("patch base \(p.baseRev) ≠ rev \(rev)"); return }
@@ -67,7 +71,10 @@ final class Probe {
                 }
             }
             rev = p.rev; patches += 1
+            requestBlobs()
             ackedByPatch.formUnion(p.ackedSeqs)
+        case .blob(let b):
+            blobs[b.hash] = b
         case .fast(let f):
             if case .ack(let a)? = f.msg { acks[a.seq] = a.status }
         default: break
@@ -88,12 +95,21 @@ final class Probe {
         return false
     }
 
+    /// Asks for every patch the window uses that hasn't been asked for (D13).
+    func requestBlobs() {
+        let missing = Set(nodes.values.filter { $0.hasIconHash }.map(\.iconHash)).subtracting(requested)
+        guard !missing.isEmpty else { return }
+        requested.formUnion(missing)
+        var r = MLBlobRequest(); r.hashes = Array(missing)
+        send { try out.send(control: .with { $0.blobRequest = r }) }
+    }
+
     func run() -> Bool {
         conn = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
         conn.start(queue: queue)
         receive()
         var h = MLHello(); h.protocol.major = ProtocolInfo.major; h.protocol.minor = ProtocolInfo.minor
-        h.capabilities = [.textEdits, .styles]; h.deviceID = "probe"
+        h.capabilities = [.textEdits, .styles, .pixelPatches, .imagePng, .imageJpeg]; h.deviceID = "probe"
         queue.sync { send { try out.send(control: .with { $0.hello = h }) } }
         guard wait(10, until: { !nodes.isEmpty }) else { print("no snapshot for \(app)"); return false }
         let t0 = Date()
@@ -130,6 +146,18 @@ final class Probe {
             return (nodes.values.filter { $0.hasStyle && $0.style != 0 }.count, used.filter { styles[$0] == nil }.count + missingFonts, styles.count, fonts.count)
         }
         print("styles: \(styled) styled nodes, \(known) styles and \(knownFonts) fonts received, \(missing) missing")
-        return ok && !changed.isEmpty && missing == 0
+        // Pixels (D16, D25): fills, and every patch a node uses arrives as a decodable image.
+        _ = wait(10, until: { nodes.values.contains { $0.hasFill } && Set(nodes.values.filter(\.hasIconHash).map(\.iconHash)).isSubset(of: Set(blobs.keys)) })
+        let (fills, icons, got, bad, bytes) = queue.sync { () -> (Int, Int, Int, Int, Int) in
+            let used = Set(nodes.values.filter(\.hasIconHash).map(\.iconHash))
+            let decoded = used.compactMap { blobs[$0] }.filter { b in
+                guard let src = CGImageSourceCreateWithData(b.data as CFData, nil), let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return false }
+                return img.width == Int(b.width) && img.height == Int(b.height)
+            }
+            return (nodes.values.filter(\.hasFill).count, used.count, used.filter { blobs[$0] != nil }.count,
+                    used.filter { blobs[$0] != nil }.count - decoded.count, used.compactMap { blobs[$0]?.data.count }.reduce(0, +))
+        }
+        print("pixels: \(fills) fills, \(icons) patches used, \(got) received (\(bytes / 1024) KB), \(bad) undecodable")
+        return ok && !changed.isEmpty && missing == 0 && bad == 0 && got == icons
     }
 }
