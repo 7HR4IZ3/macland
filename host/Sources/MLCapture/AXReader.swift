@@ -31,6 +31,9 @@ public struct ReadStats: Sendable {
     /// Text elements whose style was read (cache misses) and the time spent on them (D19).
     public var styleReads = 0
     public var styleMs: Double = 0
+    /// The read stopped early because an action was waiting (D74); its result must not be used.
+    public var aborted = false
+    public init() {}
 }
 
 public struct ReadOptions: Sendable {
@@ -43,6 +46,12 @@ public struct ReadOptions: Sendable {
     /// Read text styles (D15) through this per-window cache (D19); nil = structure only.
     public var styles: StyleCache?
     public var styleTable = TextStyleTable.shared
+    /// Checked before each element: true stops the read (an action is waiting for this app, D74).
+    public var shouldYield: (@Sendable () -> Bool)?
+    /// For a subtree read: the visible area its root sits in (its scroll view or window), in screen points.
+    public var clip: CGRect?
+    /// A subtree read sees only part of the window, so it doesn't prune the style cache.
+    public var subtree = false
     public init() {}
 }
 
@@ -72,9 +81,9 @@ public final class AXReader {
     public static func read(_ element: AXUIElement, options: ReadOptions = ReadOptions()) -> (CNode, ReadStats) {
         let r = AXReader(options: options)
         let t0 = DispatchTime.now().uptimeNanoseconds
-        let root = r.node(element, depth: 0, clip: nil) ?? CNode(kind: .window)
+        let root = r.node(element, depth: 0, clip: options.clip) ?? CNode(kind: .window)
         r.stats.ms = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
-        options.styles?.endRead()
+        if !options.subtree { options.styles?.endRead() }
         return (root, r.stats)
     }
 
@@ -133,6 +142,8 @@ public final class AXReader {
     // MARK: Tree
 
     private func node(_ el: AXUIElement, depth: Int, clip: CGRect?) -> CNode? {
+        if stats.aborted { return nil }
+        if let y = opts.shouldYield, y() { stats.aborted = true; return nil }
         let ref = ElementRef(el)
         guard seen.insert(ref).inserted else { return nil }   // some apps report cycles
         stats.elements += 1
@@ -209,6 +220,7 @@ public final class AXReader {
         if kind == .scroll || kind == .window || kind == .modal { childClip = clip.map { $0.intersection(frame) } ?? frame }
         if depth < opts.maxDepth {
             for child in allChildren {
+                if stats.aborted { break }
                 if stats.elements >= opts.maxElements { stats.truncated = true; break }
                 if let c = node(child, depth: depth + 1, clip: childClip) { n.children.append(c) }
             }

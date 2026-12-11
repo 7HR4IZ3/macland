@@ -442,3 +442,47 @@ final class PixelTests: XCTestCase {
         XCTAssertTrue(s.contains(Data([1]))); XCTAssertFalse(s.contains(Data([2]))); XCTAssertTrue(s.contains(Data([3])))
     }
 }
+
+final class SubtreeTests: XCTestCase {
+    func ref() -> ElementRef { ElementRef(AXUIElementCreateApplication(pid_t.random(in: 50_000...90_000))) }
+
+    /// window > scroll > [row > text, row]
+    func tree() -> (CNode, [ElementRef]) {
+        let refs = (0..<5).map { _ in ref() }
+        let win = CNode(kind: .window, frame: CGRect(x: 0, y: 0, width: 400, height: 300))
+        let scroll = CNode(kind: .scroll, frame: CGRect(x: 0, y: 50, width: 400, height: 200))
+        let r1 = CNode(kind: .row, frame: CGRect(x: 0, y: 50, width: 400, height: 20))
+        let text = CNode(kind: .text, value: .text("a"), frame: CGRect(x: 4, y: 52, width: 100, height: 16))
+        let r2 = CNode(kind: .row, frame: CGRect(x: 0, y: 70, width: 400, height: 20))
+        r1.children = [text]; scroll.children = [r1, r2]; win.children = [scroll]
+        for (n, r) in zip([win, scroll, r1, text, r2], refs) { n.ref = r }
+        IDAssigner().assign(win, previous: nil)
+        return (win, refs)
+    }
+
+    func testIndexKnowsParentsAndClips() {
+        let (t, _) = tree()
+        let idx = TreeIndex(t)
+        let scroll = t.children[0], row = scroll.children[0], text = row.children[0]
+        XCTAssertEqual(idx.clipOf[text.id], CGRect(x: 0, y: 50, width: 400, height: 200))   // window ∩ scroll
+        XCTAssertNil(idx.clipOf[t.id])
+        XCTAssertEqual(idx.outermost([text.id, row.id, scroll.children[1].id]), [row.id, scroll.children[1].id])
+    }
+
+    func testSplicedSubtreeKeepsIDsAndDiffsToOneUpdate() throws {
+        let (t, refs) = tree()
+        let tracker = WindowTracker(windowID: 1)
+        _ = tracker.update(t)
+        let row = t.children[0].children[0]
+        // The row re-read: same elements, new text.
+        let freshText = CNode(kind: .text, value: .text("b"), frame: CGRect(x: 4, y: 52, width: 100, height: 16)); freshText.ref = refs[3]
+        let freshRow = CNode(kind: .row, frame: row.frame, children: [freshText]); freshRow.ref = refs[2]
+        let spliced = try XCTUnwrap(Subtrees.splice(tracker.tree!, [row.id: freshRow]))
+        guard case .patch(let p) = tracker.update(spliced) else { return XCTFail("expected a patch") }
+        XCTAssertEqual(p.ops.count, 1)
+        guard case .update(let u)? = p.ops[0].op else { return XCTFail("expected an update") }
+        XCTAssertEqual(u.id, row.children[0].id)
+        XCTAssertEqual(u.text, "b")
+        XCTAssertNil(Subtrees.splice(tracker.tree!, [999: freshRow]))   // gone meanwhile: read it all
+    }
+}

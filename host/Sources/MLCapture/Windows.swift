@@ -82,7 +82,17 @@ public final class AppQueues: @unchecked Sendable {
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), seconds)
     }
 
+    private var waitingActions: [pid_t: Int] = [:]
+
     public init() {}
+
+    /// Actions jump ahead of reads (D74): a read checks this between elements and stops, so an action
+    /// queued behind it waits at most one AX call instead of a whole read.
+    public func actionQueued(_ pid: pid_t) { lock.lock(); waitingActions[pid, default: 0] += 1; lock.unlock() }
+    public func actionStarted(_ pid: pid_t) {
+        lock.lock(); waitingActions[pid] = max(0, (waitingActions[pid] ?? 1) - 1); lock.unlock()
+    }
+    public func actionWaiting(_ pid: pid_t) -> Bool { lock.lock(); defer { lock.unlock() }; return (waitingActions[pid] ?? 0) > 0 }
 
     public func queue(_ pid: pid_t) -> DispatchQueue {
         lock.lock(); defer { lock.unlock() }

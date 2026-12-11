@@ -106,6 +106,16 @@ public final class CNode {
         self.kind = kind; self.label = label; self.value = value; self.frame = frame; self.children = children
     }
 
+    /// A deep copy with IDs cleared, for splicing a re-read subtree into (IDAssigner matches it back
+    /// by element, D23). Pixel fields are left out: the tracker puts them back by ID.
+    public func copy(deep: Bool = true) -> CNode {
+        let c = CNode(kind: kind, label: label, value: value, frame: frame, children: deep ? children.map { $0.copy() } : [])
+        c.variant = variant; c.level = level; c.flags = flags; c.actions = actions; c.placeholder = placeholder; c.help = help
+        c.totalRows = totalRows; c.style = style; c.runs = runs; c.ref = ref; c.role = role; c.identifier = identifier
+        c.hasTitle = hasTitle; c.customActions = customActions
+        return c
+    }
+
     /// Pre-order walk.
     public func walk(_ visit: (CNode, CNode?) -> Void) {
         func go(_ n: CNode, _ parent: CNode?) { visit(n, parent); n.children.forEach { go($0, n) } }

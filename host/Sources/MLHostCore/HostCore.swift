@@ -5,10 +5,13 @@
 //
 // When a subscribed window is read (D22):
 //   - when it's first subscribed,
-//   - after an AX notification from its app (coalesced: at most one read in flight plus one pending),
+//   - after an AX notification from its app: only the named element's node is re-read and spliced in
+//     (coalesced: at most one read in flight plus one pending; a full read when that's simpler),
 //   - 0 / 150 / 500 ms after an action on it returns (after-action checks; S1: Notes applies a
 //     selection before the call returns, so the first check is immediate), and
 //   - once a second otherwise (slow background check).
+// Actions jump ahead (D74): a read stops between elements when an action is waiting for its app, and
+// is thrown away; the action's after-action checks read again.
 // A read becomes a patch for every subscriber (D11). Seqs of performed actions ride on the next patch;
 // if no patch has carried them 350 ms after the action, an empty patch does, because the client rolls
 // its prediction back ~500 ms after the ack (D32). Later changes still arrive as normal patches.
@@ -61,6 +64,9 @@ public final class HostCore: ServerDelegate {
         var lastRead = Date.distantPast
         var lastMs: Double = 0
         var droppedReads = 0
+        /// Elements named by notifications since the last read, and whether the next read must be full.
+        var dirty = Set<ElementRef>()
+        var needFull = true
         /// Text styles (D15, D19): read from the second read on, so structure arrives first; cached
         /// per element until its text changes.
         let styles = StyleCache()
@@ -97,7 +103,7 @@ public final class HostCore: ServerDelegate {
         server.delegate = self
         server.styles = StyleLookup(style: { TextStyleTable.shared.style($0) }, font: { TextStyleTable.shared.font($0) })
         server.blobs = { [blobs] in blobs.get($0) }
-        observers = AppObservers { [weak self] pid in self?.queue.async { self?.appChanged(pid) } }
+        observers = AppObservers { [weak self] pid, element, name in self?.queue.async { self?.appChanged(pid, element, name) } }
     }
 
     public func start() throws {
@@ -199,7 +205,10 @@ public final class HostCore: ServerDelegate {
             s.ack(seq: a.seq, status: .targetGone, reason: "no node \(a.node)"); return   // never guess (D70)
         }
         let window = c.element
-        appQueues.queue(pid).async { [weak self] in
+        let queues = appQueues
+        queues.actionQueued(pid)
+        queues.queue(pid).async { [weak self] in
+            queues.actionStarted(pid)
             let t0 = DispatchTime.now().uptimeNanoseconds
             let r = Router.perform(a, on: node, window: window)
             let ms = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
@@ -220,33 +229,89 @@ public final class HostCore: ServerDelegate {
 
     // MARK: Reads
 
-    func appChanged(_ pid: pid_t) {
-        for (id, c) in captures where c.info.pid == pid { read(id) }
+    /// Window-level changes are cheaper to catch with a full read than to trace to a node.
+    static let fullReadNotifications: Set<String> = ["AXWindowMoved", "AXWindowResized", "AXUIElementDestroyed", "AXMenuOpened", "AXMenuClosed"]
+
+    func appChanged(_ pid: pid_t, _ element: ElementRef, _ name: String) {
+        for (id, c) in captures where c.info.pid == pid {
+            if Self.fullReadNotifications.contains(name) || c.dirty.count >= 8 { c.needFull = true } else { c.dirty.insert(element) }
+            read(id, full: false)
+        }
     }
 
     func backgroundCheck() {
         for (id, c) in captures where Date().timeIntervalSince(c.lastRead) >= options.backgroundCheck * 0.9 { read(id) }
     }
 
-    /// Reads the window on its app's queue, unless a read is running (then one more follows it).
-    func read(_ windowID: UInt32) {
+    enum ReadResult {
+        case full(CNode, ReadStats)
+        case subtrees([UInt32: CNode], ReadStats)
+        case nothing          // every notification was about another window
+        case noWindow
+    }
+
+    /// Reads the window on its app's queue, unless a read is running (then one more follows it). With
+    /// `full: false` (notifications) only the nodes of the elements in `dirty` are re-read, if possible.
+    func read(_ windowID: UInt32, full: Bool = true) {
         guard let c = captures[windowID] else { return }
+        if full { c.needFull = true }
         guard !c.reading else { c.readAgain = true; return }
         c.reading = true
         let info = c.info
         var element = c.element
         var opts = ReadOptions()
         if c.tracker.tree != nil { opts.styles = c.styles }   // structure first (D19)
-        appQueues.queue(info.pid).async { [weak self] in
+        let queues = appQueues
+        opts.shouldYield = { queues.actionWaiting(info.pid) }
+        let index: TreeIndex? = !c.needFull && !c.dirty.isEmpty ? c.tracker.tree.map(TreeIndex.init) : nil
+        let dirty = c.dirty
+        c.dirty.removeAll()
+        c.needFull = false
+        queues.queue(info.pid).async { [weak self] in
             if element == nil {
                 let b = info.bounds
                 element = WindowServer.axWindow(pid: info.pid, windowID: info.windowID,
                                                 bounds: CGRect(x: Int(b.x), y: Int(b.y), width: Int(b.w), height: Int(b.h)))
             }
-            let result = element.map { AXReader.read($0, options: opts) }
-            if element == nil { self?.log("window \(windowID): no AX window (on another Space, or the app isn't answering)") }
+            var result = ReadResult.noWindow
+            if let element {
+                result = index.flatMap { Self.readSubtrees(dirty, index: $0, pid: info.pid, options: opts) }
+                    ?? { let (t, s) = AXReader.read(element, options: opts); return .full(t, s) }()
+            } else {
+                self?.log("window \(windowID): no AX window (on another Space, or the app isn't answering)")
+            }
             self?.queue.async { self?.finished(windowID, element: element, result: result) }
         }
+    }
+
+    /// On the app's queue: the nodes behind the notified elements, re-read. Nil means read it all.
+    static func readSubtrees(_ dirty: Set<ElementRef>, index: TreeIndex, pid: pid_t, options: ReadOptions) -> ReadResult? {
+        var targets = Set<UInt32>()
+        for ref in dirty {
+            switch Subtrees.owner(of: ref, in: index, pid: pid) {
+            case .node(let id): targets.insert(id)
+            case .elsewhere: break
+            case .unknown: return nil
+            }
+        }
+        if targets.isEmpty { return .nothing }
+        targets = index.outermost(targets)
+        guard !targets.contains(index.rootID), targets.count <= 4 else { return nil }
+        var parts: [UInt32: CNode] = [:]
+        var total = ReadStats()
+        for id in targets {
+            guard let ref = index.refOf[id] else { return nil }
+            var o = options
+            o.clip = index.clipOf[id]
+            o.subtree = true
+            let (t, s) = AXReader.read(ref.element, options: o)
+            parts[id] = t
+            total.elements += s.elements; total.calls += s.calls; total.errors += s.errors; total.timeouts += s.timeouts
+            total.ms += s.ms; total.styleReads += s.styleReads; total.styleMs += s.styleMs
+            total.aborted = total.aborted || s.aborted
+            if s.aborted { break }
+        }
+        return .subtrees(parts, total)
     }
 
     /// Delivers acks that no patch has carried yet in an empty patch.
@@ -258,12 +323,23 @@ public final class HostCore: ServerDelegate {
         c.subscribers.forEach { $0.send(patch: p) }
     }
 
-    private func finished(_ windowID: UInt32, element: AXUIElement?, result: (CNode, ReadStats)?) {
+    private func finished(_ windowID: UInt32, element: AXUIElement?, result: ReadResult) {
         guard let c = captures[windowID] else { return }
         c.reading = false
         c.element = element
-        c.lastRead = Date()
-        if let (tree, stats) = result {
+        var got: (CNode, ReadStats, subtree: Bool)?
+        switch result {
+        case .full(let t, let s): got = (t, s, false); c.lastRead = Date()
+        case .subtrees(let parts, let s):
+            if let cur = c.tracker.tree, let t = Subtrees.splice(cur, parts) { got = (t, s, true) }
+            else { c.needFull = true; c.readAgain = true }   // a target went away meanwhile
+        case .nothing, .noWindow: c.lastRead = Date()
+        }
+        if let g = got, g.1.aborted {
+            // An action was waiting (D74): this read is partial. Read again after it.
+            c.needFull = true; c.readAgain = true
+            if options.verbose { log(String(format: "window %d: %@ read stopped for an action after %d elements", windowID, g.subtree ? "subtree" : "full", g.1.elements)) }
+        } else if let (tree, stats, subtree) = got {
             c.lastMs = stats.ms
             // A read that hit timeouts is partial; publishing it would make nodes vanish and come back.
             // Keep the last good tree (if any) and try again (up to 3 times, then take what we got).
@@ -276,7 +352,7 @@ public final class HostCore: ServerDelegate {
                 return
             }
             c.droppedReads = 0
-            if stats.elements <= 1 && stats.errors > 0 { c.element = nil }   // window gone or recreated: look it up again
+            if !subtree && stats.elements <= 1 && stats.errors > 0 { c.element = nil }   // window gone or recreated: look it up again
             let change = c.tracker.update(tree)
             if case .unchanged = change {} else { layoutChanged(c) }
             switch change {
@@ -294,11 +370,13 @@ public final class HostCore: ServerDelegate {
                 c.subscribers.forEach { $0.send(patch: p) }
                 if options.verbose {
                     let styles = stats.styleReads > 0 ? String(format: " (%d style reads, %.0f ms)", stats.styleReads, stats.styleMs) : ""
-                    log(String(format: "window %d: rev %d, %d ops, %.0f ms%@", windowID, p.rev, p.ops.count, stats.ms, styles))
+                    let kind = subtree ? String(format: " (subtree read, %d elements)", stats.elements) : ""
+                    log(String(format: "window %d: rev %d, %d ops, %.0f ms%@%@", windowID, p.rev, p.ops.count, stats.ms, kind, styles))
                 }
             }
         }
-        if c.readAgain { c.readAgain = false; read(windowID) }
+        // needFull says whether it must be a full read; otherwise only the notified nodes.
+        if c.readAgain { c.readAgain = false; read(windowID, full: false) }
     }
 
     // MARK: Pixels (D16, D25)
