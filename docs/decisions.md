@@ -229,6 +229,9 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 | P12 | ~~Chunk size follows the link~~ → decided, see D131 | |
 | P13 | ~~Panels on iOS draw straight into the renderer's `MTLTexture`~~ → decided, see D132 | |
 | P14 | ~~Cap panel redraw time per frame~~ → decided, see D133 | |
+| P15 | **Text floor of 0.9°** (refines D37): keep body ≥ 1.3° and secondary ≥ 1.0°, and never draw streamed or shell text below 0.9° em. Text that would land below the floor (dense or faithful windows) is handled by the host resize (D38/D127) and the focus lens (D39), not by drawing it smaller. | S3: comfortable down to 0.9°, strained at 0.8°, unreadable at 0.7° and at the faithful panel's ≈ 0.65°. |
+| P16 | **Keep eye images at 1.3× (D48); 1.0× is the first thermal step (D52); no direct panel distortion in v1.** Revisit only if a later device test shows soft text at 1.3°. | S3: no visible difference between 1.0×, 1.3× and 1.6×; 60 fps at all three; GPU 4.5–5.5 ms at 1.3×. |
+| P17 | **When the viewer QR is skipped, use a generic wide profile** (60° per side, 64 mm lenses, Cardboard 2015-style distortion) instead of the SDK's Cardboard v1 (refines D118). Keep "Scan viewer QR" in Settings. | S3: the v1 profile (40°) left black edges in the owner's viewer; the scanned profile filled the lenses. |
 
 ## Open questions
 

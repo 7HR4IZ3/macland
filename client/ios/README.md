@@ -31,7 +31,7 @@ Add `-- S2` after the bundle ID to run the S2 bench instead of S3.
 
 The **Cardboard SDK** is compiled from source as the static library target `Cardboard` (iOS + Metal parts only). Its one dependency, Protobuf-C++, is replaced by `Cardboard/cardboard_device.pb.h`, a ~100-line decoder for the one message it parses (viewer parameters).
 
-The **S3 bench** first measures each eye-image scale (1.0×, 1.3×, 1.6×) for 15 s looking straight ahead, prints a table, and saves one frame to `Documents/s3-frame.png`. Then it follows your head: tap the screen to cycle the eye scale, use the top button to scan your viewer's QR code (defaults to Cardboard v1) and the bottom one to recenter. A soak line (frame pacing, GPU, thermal) is printed and saved to `Documents/s3-results.md` every 30 s.
+The **S3 bench** first measures each eye-image scale (1.0×, 1.3×, 1.6×) for 15 s looking straight ahead, prints a table, and saves one frame to `Documents/s3-frame.png`. Then it follows your head: tap the screen to cycle the eye scale, use the top button's menu to scan your viewer's QR code or pick a built-in profile (Cardboard v1 at 40°, or generic wide at 60° for viewers without a code), and the bottom one to recenter. A soak line (frame pacing, GPU, thermal) is printed and saved to `Documents/s3-results.md` every 30 s.
 
 The S2 bench runs six scenarios for about a minute in landscape and prints a Markdown results table to the console (also saved to the app's `Documents/s2-results.md`). The phone must be unlocked to launch it.
 

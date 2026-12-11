@@ -111,9 +111,9 @@ Watch the iOS thermal state (`ProcessInfo.thermalState`; Android `PowerManager` 
 - **Risk:** the scene and rendering classes are `@InternalComposeUiApi`, so a Compose upgrade can break `MetalPanel`. Keep it in one small file and recheck it on every Compose bump.
 - Not covered yet: stereo and lens distortion at ~1.3× (S3), mipmaps for panel textures (D49), and a separate render thread (D51). Here everything ran on the main thread, which is the harder case.
 
-## Spike S3: Cardboard SDK stereo + text on the iPhone 11 (2026-12-10, in progress)
+## Spike S3: Cardboard SDK stereo + text on the iPhone 11 (2026-12-10/11, passed)
 
-**Measured so far: the full stereo pipeline holds 60 fps at every eye-image scale, with GPU to spare.** Text sharpness through real lenses still needs a person in a viewer.
+**Passed: the full stereo pipeline holds 60 fps at every eye-image scale with GPU to spare, and text at the D37 sizes reads comfortably through real lenses.** Text stays comfortable down to 0.9°, takes effort at 0.8° and can't be read at 0.7°. Proposals P15–P17.
 
 **How it works** (`client/ios/MACLand/S3Renderer.swift`, scene in `shared-ui` `spike/S3Scene.kt`):
 
@@ -140,4 +140,27 @@ Watch the iOS thermal state (`ProcessInfo.thermalState`; Android `PowerManager` 
 - **The view looked small, with black edges visible.** The SDK's default is the 2014 Cardboard v1 (40° per side), narrower than most current viewers. The bench now has a viewer menu: scan the viewer's QR code, Cardboard v1, or a built-in generic wide profile (60° per side, Cardboard 2015-style lenses) for viewers without a code. The shipping app scans the viewer's code during first-run setup anyway (D118).
 - **Head tracking didn't work: a bug in the bench**, not the SDK. The head tracker was created but never resumed, so it never read the motion sensors. Fixed: it resumes at start and pauses when the app goes to the background. The automatic pass still looks straight ahead on purpose; tracking starts after it ("Measured"). Confirmed working in the viewer after the fix.
 - **A crash after ~30 s: also a bench bug.** `CardboardQrCode_getCardboardV1DeviceParams` returns a pointer into a static buffer the SDK keeps; the bench freed it with `CardboardQrCode_destroy` (only right for saved parameters), which corrupted the heap, and the next lens rebuild threw `std::out_of_range` in `LensDistortion::CalculateFov`. Fixed. Worth remembering for the real renderer: free only what `getSavedDeviceParams` returns.
-- Still to do: the smallest comfortable eye-chart row at each scale (the chart is ~50° to the left, so it needs tracking), 1.0° secondary text, how tracking feels, and a soak from a cool phone.
+- After scanning the viewer's QR code, **the image fills the lenses.**
+
+**Legibility (owner, scanned viewer, 2026-12-11):**
+
+| Text (em height) | Where | Verdict |
+| --- | --- | --- |
+| 1.3° body, 2.0° title, 1.0° secondary | reading window | Most readable panel in the scene |
+| 0.9° and up | eye chart rows C–I | Comfortable, no strain |
+| 0.8° | row B | Readable with strain |
+| 0.7° | row A | Not readable |
+| ≈ 0.65° body | faithful panel (16 dp/degree) | Not readable |
+
+- **D37's 1.3° body text has a comfortable margin** (about 45% above the 0.9° limit), and 1.0° secondary text sits just above it. Nothing should be drawn below 0.9° (P15).
+- The owner didn't report a difference between 1.0×, 1.3× and 1.6× eye images. That fits the numbers: the panel textures (20 px/degree) and the lens resample, not the eye-texture size, set the sharpness at this display density. **1.3× stays the default** (D48), 1.0× is the first thermal step, and direct panel distortion isn't needed for v1 (P16).
+- **No lag** noticed with the SDK's 50 ms pose prediction.
+- **Little heat** noticed. The logged soak is short: 60 s at 1.6× held 60 fps (frame p95 16.8–17.4 ms, GPU p95 6.4–7.2 ms), with the phone already at *serious* from earlier runs. A long soak from a cool phone moves to the Phase 4 performance checks (D81) on the real shell.
+
+**Conclusions:**
+
+- The Cardboard SDK path (D48) is good enough for v1. It builds without Protobuf, and the GPU has ~10 ms of headroom per frame at 1.3×.
+- The legibility budget holds: ~10 dp/degree for content (D37/D38), and 0.9° as the floor.
+- Faithful mode (D43) at a window's own density is unreadable. Dense windows rely on the host resize (D38) and the focus lens (D39), never on drawing smaller text.
+- The default Cardboard v1 profile (40° per side) looks narrow in current viewers. Use a wide profile when the user skips the viewer QR (P17).
+- Bench bugs worth remembering for the real renderer: resume the head tracker, and free only the parameters that `getSavedDeviceParams` returns.
