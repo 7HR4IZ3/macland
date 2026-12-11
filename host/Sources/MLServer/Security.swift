@@ -132,8 +132,14 @@ public final class Authenticator {
     public init(fingerprint: Data, file: URL? = SupportFiles.directory.appendingPathComponent("devices.json")) {
         self.fingerprint = fingerprint
         self.file = file
-        if let file, let data = try? Data(contentsOf: file), let list = try? JSONDecoder().decode([PairedDevice].self, from: data) {
-            devices = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
+        if let file, let data = try? Data(contentsOf: file) {
+            let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601   // as save() writes them
+            if let list = try? dec.decode([PairedDevice].self, from: data) {
+                devices = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
+            } else {
+                // Unreadable: keep the file for a look, and start with no devices rather than overwrite it.
+                try? FileManager.default.moveItem(at: file, to: file.appendingPathExtension("unreadable"))
+            }
         }
     }
 

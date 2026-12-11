@@ -70,4 +70,18 @@ final class AuthTests: XCTestCase {
         let link = PairingLink.make(hostName: "Studio Mac", addresses: ["192.168.1.5", "10.0.0.2"], port: 7421, fingerprint: fp, secret: Data(100..<116))
         XCTAssertEqual(link, "macland://pair?v=1&n=Studio%20Mac&h=192.168.1.5,10.0.0.2&p=7421&f=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8&s=ZGVmZ2hpamtsbW5vcHFycw")
     }
+
+    /// Paired devices survive a restart (the file was written with ISO-8601 dates and read without them).
+    func testDevicesSurviveReload() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("macland-devices-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let a = Authenticator(fingerprint: fingerprint, file: file)
+        let key = P256.Signing.PrivateKey()
+        var h = MLHello(); h.deviceID = "phone-1"
+        h.pair.secret = a.openPairing(); h.pair.publicKey = key.publicKey.x963Representation; h.pair.deviceName = "Phone"
+        XCTAssertEqual(a.check(h), .paired)
+        let b = Authenticator(fingerprint: fingerprint, file: file)
+        XCTAssertEqual(b.devices["phone-1"]?.name, "Phone")
+        XCTAssertEqual(b.devices["phone-1"]?.publicKey, key.publicKey.x963Representation)
+    }
 }
