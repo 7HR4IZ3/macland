@@ -23,6 +23,8 @@ public final class Server {
     public let queue: DispatchQueue
     public weak var delegate: ServerDelegate?
     public let hostName: String
+    /// Where sessions look up the style and font table entries that nodes reference (D15).
+    public var styles = StyleLookup.none
     public private(set) var sessions: [Session] = []
     private var listener: NWListener?
     let log: (String) -> Void
@@ -85,6 +87,7 @@ public final class Session {
     private var inFlight: [UInt32: UInt64] = [:]
     private var held: [UInt32: MLPatch] = [:]
     private var snapshotRev: [UInt32: UInt32] = [:]
+    private var tables = SessionTables()
 
     init(connection: NWConnection, server: Server) {
         self.connection = connection; self.server = server
@@ -166,14 +169,16 @@ public final class Session {
             w.start = .new
             w.hostTimeUs = UInt64(Date().timeIntervalSince1970 * 1e6)
             w.hostName = server.hostName
-            w.capabilities = h.capabilities.filter { $0 == .textEdits }
+            w.capabilities = h.capabilities.filter { $0 == .textEdits || $0 == .styles }
+            tables.enabled = h.capabilities.contains(.styles)
+            tables.lookup = server.styles
             send(control: .with { $0.welcome = w })
             var list = MLWindowList()
             list.windows = server.delegate?.windows(for: self) ?? []
             send(control: .with { $0.windowList = list })
         case .subscribe(let s)?:
             guard hello != nil else { return }
-            if s.detail == .off { subscribed.remove(s.windowID); held[s.windowID] = nil; inFlight[s.windowID] = nil }
+            if s.detail == .off { subscribed.remove(s.windowID); held[s.windowID] = nil; inFlight[s.windowID] = nil; tables.forget(s.windowID) }
             else { subscribed.insert(s.windowID) }
             server.delegate?.session(self, subscribe: s.windowID, detail: s.detail)
         case .resync(let r)?:
@@ -205,8 +210,10 @@ public final class Session {
     }
 
     /// A full snapshot; patches for the window wait until it's out and then follow from its revision (D30).
-    public func send(snapshot s: MLSnapshot) {
-        guard open, subscribed.contains(s.windowID) else { return }
+    public func send(snapshot snap: MLSnapshot) {
+        guard open, subscribed.contains(snap.windowID) else { return }
+        var s = snap
+        tables.prepare(&s)
         held[s.windowID] = nil
         snapshotRev[s.windowID] = s.rev
         if let old = inFlight[s.windowID] { _ = out.cancel(.snapshot, messageID: old) }
@@ -227,6 +234,13 @@ public final class Session {
             }
             return
         }
+        sendNow(p)
+    }
+
+    /// Table entries are added at the moment a patch is queued, after any merging (D15).
+    private func sendNow(_ patch: MLPatch) {
+        var p = patch
+        tables.prepare(&p)
         try? out.send(patch: p)
         pump()
     }
@@ -238,7 +252,7 @@ public final class Session {
         while buf.count < 64 * 1024, let f = out.poll() {
             if f.lane == .snapshot && f.isLast, let w = inFlight.first(where: { $0.value == f.messageID })?.key {
                 inFlight[w] = nil
-                if let h = held.removeValue(forKey: w) { try? out.send(patch: h) }
+                if let h = held.removeValue(forKey: w) { var p = h; tables.prepare(&p); try? out.send(patch: p) }
             }
             f.encode(into: &buf)
         }

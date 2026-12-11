@@ -87,6 +87,12 @@ public enum TreeDiff {
         if o.level != n.level { u.level = n.level; changed = true }
         if o.totalRows != n.totalRows { u.totalRows = n.totalRows; changed = true }
         if o.customActions != n.customActions && !n.customActions.isEmpty { u.customActions = n.customActions; changed = true }
+        if o.style != n.style { u.style = n.style; changed = true }
+        if o.runs != n.runs {
+            // An empty repeated field means "unchanged", so plain text again is one run over everything.
+            u.runs = n.runs.isEmpty ? CNode.protoRuns([.init(len: UInt32(n.value.textLength), style: n.style)]) : CNode.protoRuns(n.runs)
+            changed = true
+        }
         let a = o.relative(to: oldParent), b = n.relative(to: newParent)
         if a.x != b.x { u.x = b.x; changed = true }
         if a.y != b.y { u.y = b.y; changed = true }

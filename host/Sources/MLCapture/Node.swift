@@ -84,6 +84,9 @@ public final class CNode {
     public var placeholder: String?
     public var help: String?
     public var totalRows: UInt32 = 0
+    /// Text style table ID (D15; 0 = the kind's default) and runs for mixed text, from 0, in UTF-16 units.
+    public var style: UInt32 = 0
+    public var runs: [StyledText.Run] = []
     /// Absolute frame in screen points.
     public var frame: CGRect = .zero
     public var children: [CNode] = []
@@ -133,7 +136,13 @@ public final class CNode {
         if let placeholder { n.placeholder = placeholder }
         if let help { n.help = help }
         if !customActions.isEmpty { n.customActions = customActions }
+        if style != 0 { n.style = style }
+        if !runs.isEmpty { n.runs = Self.protoRuns(runs) }
         return n
+    }
+
+    static func protoRuns(_ runs: [StyledText.Run]) -> [MLRun] {
+        runs.map { r in var m = MLRun(); m.len = r.len; m.style = r.style; return m }
     }
 
     static func protoValue(_ v: NodeValue) -> MLNode.OneOf_Value? {
@@ -157,4 +166,9 @@ public extension CNode {
         walk { n, parent in s.nodes.append(n.proto(parent: parent, withChildCount: true)) }
         return s
     }
+}
+
+extension NodeValue {
+    /// Length of a text value in UTF-16 code units (0 for other values).
+    var textLength: Int { if case .text(let s) = self { return s.utf16.count } else { return 0 } }
 }

@@ -96,7 +96,12 @@ Built in `host/Sources/MLCapture` and `MLHostCore`; `macland-host capture <app>`
 - **Reads are slower than S1 on some apps:** Calculator (SwiftUI) costs 5–20 ms per AX call, 280 ms–1.9 s per read of 38 elements, and Activity Monitor swings between 190 ms and 2 s while it's sampling. AX requests are served on the app's main thread, so a busy app is slow whatever we do.
 - **SwiftUI builds its AX tree lazily:** the first read of a fresh Calculator window returned 7 nodes; the next read filled in the rest (28 ops).
 - **Reads that hit timeouts are dropped** (up to three in a row) rather than published, so nodes don't vanish and come back.
-- **Next:** re-read only the notified element's subtree (§3.2) instead of the whole window; let actions jump queued reads (D74), which today wait behind a running read; styles (D15, D19) and pixel patches (D25).
+- **Text styles (D15, D19) work:** text elements (static text, fields, text areas, combo boxes, links) get a style from `AXAttributedStringForRange`, or from text markers for web and Electron text. Styles are normalized (family, generic class, size to 0.5 pt, weight 100–900, italic, sRGB colours, underline and strikethrough) and interned in one host-wide table; each session sends a window the entries it uses once, with the first snapshot or patch that needs them, and none to clients without the styles capability. Mixed text gets runs (first 2,000 UTF-16 units). The first read sends structure only and styles follow in the next read; an element's style is read again only when its text changes.
+  - Measured: Finder 23 style reads in 123–179 ms (3 unique styles), Activity Monitor 125 in 113–330 ms (6 unique styles), so 0.9–2.6 ms per element, slower than S1's 0.3–0.45 ms when the app is busy. Cached re-reads cost 2–3 ms in total.
+  - The system font's private names (`.SFNS-Semibold`) don't resolve through CoreText (it falls back to Times), so its weight and slant come from the name's suffix.
+  - SwiftUI apps expose many labels only as button titles (System Settings' sidebar is cells holding labeled buttons, with no text elements), so there's no attributed string to read: those take the component set's default style for the kind (D137).
+- **Partial first reads are dropped too** (Activity Monitor timed out on the window itself once and produced a 1-node snapshot).
+- **Next:** colour sampling and pixel patches (D16, D25); re-read only the notified element's subtree (§3.2) instead of the whole window; let actions jump queued reads (D74), which today wait behind a running read.
 
 ## Tuning checklist (from spike S1)
 

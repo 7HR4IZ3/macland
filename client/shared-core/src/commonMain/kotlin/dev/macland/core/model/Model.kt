@@ -5,6 +5,7 @@ import dev.macland.proto.v1.Kind
 import dev.macland.proto.v1.Node
 import dev.macland.proto.v1.NodeFlag
 import dev.macland.proto.v1.Patch
+import dev.macland.proto.v1.Run
 import dev.macland.proto.v1.Snapshot
 import dev.macland.proto.v1.Style
 
@@ -26,6 +27,8 @@ class NodeState(val id: Int) {
     var value: Value = Value.None
     var x = 0; var y = 0; var w = 0; var h = 0
     var style: Int? = null
+    /** Rich-text runs from offset 0 (UTF-16 units); text past them takes [style]. Empty = all [style]. */
+    var runs: List<Run> = emptyList()
     var fill: Int? = null
     var variant = 0
     var level = 0
@@ -51,6 +54,8 @@ class NodeState(val id: Int) {
         }
         n.x?.let { x = it }; n.y?.let { y = it }; n.w?.let { w = it }; n.h?.let { h = it }
         n.style?.let { style = it }; n.fill?.let { fill = it }
+        // A repeated field can't be "absent", so empty means unchanged and the host sends one run to clear.
+        if (n.runs.isNotEmpty()) runs = if (n.runs.size == 1 && n.runs[0].style == (style ?: 0)) emptyList() else n.runs
         n.variant?.let { variant = it }; n.level?.let { level = it }
         n.placeholder?.let { placeholder = it }; n.help?.let { help = it }
         n.scroll_x?.let { scrollX = it }; n.scroll_y?.let { scrollY = it }

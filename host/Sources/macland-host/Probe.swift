@@ -17,6 +17,8 @@ final class Probe {
     var acks: [UInt32: MLAckStatus] = [:]
     var ackedByPatch = Set<UInt32>()
     var patches = 0
+    var styles: [UInt32: MLStyle] = [:]
+    var fonts: [UInt32: MLFont] = [:]
     var log: [String] = []
 
     init(app: String, labels: [String], port: UInt16) { self.app = app; self.labels = labels; self.port = port }
@@ -44,15 +46,17 @@ final class Probe {
             }
         case .snapshot(let s) where s.windowID == windowID:
             nodes = Dictionary(uniqueKeysWithValues: s.nodes.map { ($0.id, $0) }); rev = s.rev
+            s.styles.forEach { styles[$0.id] = $0 }; s.fonts.forEach { fonts[$0.id] = $0 }
             log.append("snapshot rev \(s.rev): \(s.nodes.count) nodes")
         case .patch(let p) where p.windowID == windowID:
             guard p.baseRev == rev else { log.append("patch base \(p.baseRev) ≠ rev \(rev)"); return }
+            p.styles.forEach { styles[$0.id] = $0 }; p.fonts.forEach { fonts[$0.id] = $0 }
             for op in p.ops {
                 switch op.op {
                 case .insert(let i)?: nodes[i.node.id] = i.node
                 case .remove(let id)?: nodes[id] = nil
                 case .update(let u)?:
-                    if var n = nodes[u.id] { if u.value != nil { n.value = nil }; try? n.merge(serializedBytes: try u.serializedBytes() as [UInt8]); nodes[u.id] = n }
+                    if var n = nodes[u.id] { if u.value != nil { n.value = nil }; if !u.runs.isEmpty { n.runs = [] }; try? n.merge(serializedBytes: try u.serializedBytes() as [UInt8]); nodes[u.id] = n }
                 case .textEdit(let t)?:
                     if var n = nodes[t.id], case .text(let old)? = n.value {
                         var units = Array(old.utf16); let o = Int(t.edit.offset)
@@ -89,7 +93,7 @@ final class Probe {
         conn.start(queue: queue)
         receive()
         var h = MLHello(); h.protocol.major = ProtocolInfo.major; h.protocol.minor = ProtocolInfo.minor
-        h.capabilities = [.textEdits]; h.deviceID = "probe"
+        h.capabilities = [.textEdits, .styles]; h.deviceID = "probe"
         queue.sync { send { try out.send(control: .with { $0.hello = h }) } }
         guard wait(10, until: { !nodes.isEmpty }) else { print("no snapshot for \(app)"); return false }
         let t0 = Date()
@@ -117,6 +121,15 @@ final class Probe {
         let after = queue.sync { texts() }
         let changed = Set(after).subtracting(before)
         print("display text now: \(changed.sorted().joined(separator: " | ").prefix(120)) · \(queue.sync { patches }) patches in \(String(format: "%.1f", Date().timeIntervalSince(t0))) s")
-        return ok && !changed.isEmpty
+        // Styles (D15, D19) follow the structure in the next read: every style a node uses must have
+        // reached the client before it.
+        _ = wait(5, until: { nodes.values.contains { $0.hasStyle } })
+        let (styled, missing, known, knownFonts) = queue.sync { () -> (Int, Int, Int, Int) in
+            let used = nodes.values.flatMap { n in (n.hasStyle ? [n.style] : []) + n.runs.map(\.style) }.filter { $0 != 0 }
+            let missingFonts = styles.values.filter { fonts[$0.font] == nil }.count
+            return (nodes.values.filter { $0.hasStyle && $0.style != 0 }.count, used.filter { styles[$0] == nil }.count + missingFonts, styles.count, fonts.count)
+        }
+        print("styles: \(styled) styled nodes, \(known) styles and \(knownFonts) fonts received, \(missing) missing")
+        return ok && !changed.isEmpty && missing == 0
     }
 }

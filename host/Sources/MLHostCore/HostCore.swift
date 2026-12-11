@@ -56,6 +56,9 @@ public final class HostCore: ServerDelegate {
         var lastRead = Date.distantPast
         var lastMs: Double = 0
         var droppedReads = 0
+        /// Text styles (D15, D19): read from the second read on, so structure arrives first; cached
+        /// per element until its text changes.
+        let styles = StyleCache()
         init(info: MLWindowInfo) { self.info = info; tracker = WindowTracker(windowID: info.windowID) }
     }
 
@@ -63,6 +66,7 @@ public final class HostCore: ServerDelegate {
         self.options = options
         server = Server(queue: queue)
         server.delegate = self
+        server.styles = StyleLookup(style: { TextStyleTable.shared.style($0) }, font: { TextStyleTable.shared.font($0) })
         observers = AppObservers { [weak self] pid in self?.queue.async { self?.appChanged(pid) } }
     }
 
@@ -129,6 +133,7 @@ public final class HostCore: ServerDelegate {
             return
         }
         guard let info = windows[windowID], !info.excluded else { return }
+        if options.verbose { log("window \(windowID): subscribed (\(detail))") }
         let c = captures[windowID] ?? Capture(info: info)
         captures[windowID] = c
         if !c.subscribers.contains(where: { $0 === s }) { c.subscribers.append(s) }
@@ -191,13 +196,16 @@ public final class HostCore: ServerDelegate {
         c.reading = true
         let info = c.info
         var element = c.element
+        var opts = ReadOptions()
+        if c.tracker.tree != nil { opts.styles = c.styles }   // structure first (D19)
         appQueues.queue(info.pid).async { [weak self] in
             if element == nil {
                 let b = info.bounds
                 element = WindowServer.axWindow(pid: info.pid, windowID: info.windowID,
                                                 bounds: CGRect(x: Int(b.x), y: Int(b.y), width: Int(b.w), height: Int(b.h)))
             }
-            let result = element.map { AXReader.read($0) }
+            let result = element.map { AXReader.read($0, options: opts) }
+            if element == nil { self?.log("window \(windowID): no AX window (on another Space, or the app isn't answering)") }
             self?.queue.async { self?.finished(windowID, element: element, result: result) }
         }
     }
@@ -219,8 +227,9 @@ public final class HostCore: ServerDelegate {
         if let (tree, stats) = result {
             c.lastMs = stats.ms
             // A read that hit timeouts is partial; publishing it would make nodes vanish and come back.
-            // Keep the last good tree and try again (up to 3 times, then take what we got).
-            if stats.timeouts > 0 && c.tracker.tree != nil && c.droppedReads < 3 {
+            // Keep the last good tree (if any) and try again (up to 3 times, then take what we got).
+            // The first read too: a partial snapshot would show a window with pieces missing.
+            if stats.timeouts > 0 && c.droppedReads < 3 {
                 c.droppedReads += 1
                 if options.verbose { log("window \(windowID): dropped a read with \(stats.timeouts) timeouts") }
                 queue.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.read(windowID) }
@@ -237,11 +246,15 @@ public final class HostCore: ServerDelegate {
                 if let snap = c.tracker.snapshot() { c.subscribers.forEach { $0.send(snapshot: snap) } }
                 if options.verbose { log(String(format: "window %d: snapshot, %d nodes, %.0f ms", windowID, tree.count, stats.ms)) }
                 updateTitle(windowID, tree)
+                if stats.styleReads == 0 { c.readAgain = true }   // styles follow right away
             case .patch(var p):
                 p.ackedSeqs = c.pendingAcks
                 c.pendingAcks.removeAll()
                 c.subscribers.forEach { $0.send(patch: p) }
-                if options.verbose { log(String(format: "window %d: rev %d, %d ops, %.0f ms", windowID, p.rev, p.ops.count, stats.ms)) }
+                if options.verbose {
+                    let styles = stats.styleReads > 0 ? String(format: " (%d style reads, %.0f ms)", stats.styleReads, stats.styleMs) : ""
+                    log(String(format: "window %d: rev %d, %d ops, %.0f ms%@", windowID, p.rev, p.ops.count, stats.ms, styles))
+                }
             }
         }
         if c.readAgain { c.readAgain = false; read(windowID) }

@@ -28,6 +28,9 @@ public struct ReadStats: Sendable {
     public var truncated = false
     /// Calls slower than 20 ms or failing (with ReadOptions.trace): what, role, ms, error.
     public var slow: [String] = []
+    /// Text elements whose style was read (cache misses) and the time spent on them (D19).
+    public var styleReads = 0
+    public var styleMs: Double = 0
 }
 
 public struct ReadOptions: Sendable {
@@ -37,6 +40,9 @@ public struct ReadOptions: Sendable {
     /// Containers with more children than this only get their visible children read (D10).
     public var virtualizeAbove = 30
     public var trace = false
+    /// Read text styles (D15) through this per-window cache (D19); nil = structure only.
+    public var styles: StyleCache?
+    public var styleTable = TextStyleTable.shared
     public init() {}
 }
 
@@ -68,6 +74,7 @@ public final class AXReader {
         let t0 = DispatchTime.now().uptimeNanoseconds
         let root = r.node(element, depth: 0, clip: nil) ?? CNode(kind: .window)
         r.stats.ms = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
+        options.styles?.endRead()
         return (root, r.stats)
     }
 
@@ -167,6 +174,17 @@ public final class AXReader {
         if RoleMap.textKinds.contains(kind) { n.flags.insert(.editable) }
         if kind == .textArea { n.flags.insert(.multiline) }
         if kind == .secureField { n.flags.insert(.secure) }
+        if let cache = opts.styles, Self.styledKinds.contains(kind), case .text(let text) = n.value, !text.isEmpty {
+            let styled: StyledText?
+            if let hit = cache.lookup(ref, text: text) { styled = hit } else {
+                let t0 = DispatchTime.now().uptimeNanoseconds
+                styled = readStyle(el, length: text.utf16.count)
+                stats.styleReads += 1
+                stats.styleMs += Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
+                cache.store(ref, text: text, styled)
+            }
+            if let styled { n.style = styled.style; n.runs = styled.runs }
+        }
 
         var custom: [String] = []
         n.actions = RoleMap.actions(Self.noActionRoles.contains(role) ? [] : actionNames(el), kind: kind, custom: &custom)
@@ -194,6 +212,32 @@ public final class AXReader {
             }
         }
         return Self.prune(n, isRoot: depth == 0)
+    }
+
+    static let styledKinds: Set<MLKind> = [.text, .textField, .textArea, .comboBox, .link]
+    private lazy var defaultFG = StyleReader.defaultForeground()
+
+    /// The element's text as an attributed string: by character range (native text), or by text markers
+    /// for web and Electron text, which has no character count (S1).
+    private func readStyle(_ el: AXUIElement, length: Int) -> StyledText? {
+        var range = CFRange(location: 0, length: min(length, StyleReader.maxRange))
+        var attributed: NSAttributedString?
+        if let p = AXValueCreate(.cfRange, &range) { attributed = parameterized(el, "AXAttributedStringForRange", p) as? NSAttributedString }
+        if attributed == nil || attributed!.length == 0,
+           let markers = parameterized(el, "AXTextMarkerRangeForUIElement", el) {
+            attributed = parameterized(el, "AXAttributedStringForTextMarkerRange", markers) as? NSAttributedString
+        }
+        guard let attributed else { return nil }
+        return StyleReader.styled(attributed, table: opts.styleTable, defaultFG: defaultFG)
+    }
+
+    private func parameterized(_ el: AXUIElement, _ name: String, _ param: CFTypeRef) -> CFTypeRef? {
+        let (err, v): (AXError, CFTypeRef?) = timed(name) {
+            var v: CFTypeRef?
+            return (AXUIElementCopyParameterizedAttributeValue(el, name as CFString, param, &v), v)
+        }
+        track(err)
+        return err == .success ? v : nil
     }
 
     private func value(kind: MLKind, role: String, raw: CFTypeRef?, min: CFTypeRef?, max: CFTypeRef?, flags: inout NodeFlags) -> NodeValue {

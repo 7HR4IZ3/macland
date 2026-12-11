@@ -42,6 +42,7 @@ struct ClientModel {
             case .update(let u)?:
                 guard var n = nodes[u.id] else { throw ProtocolError("bad update \(u.id)") }
                 if u.value != nil { n.value = nil }   // the oneof is replaced, not merged
+                if !u.runs.isEmpty { n.runs = [] }    // repeated fields are replaced when present
                 try n.merge(serializedBytes: try u.serializedBytes() as [UInt8])
                 nodes[u.id] = n
             case .move(let m)?:
@@ -76,11 +77,17 @@ struct ClientModel {
             case .on(let b)?: v = "o:\(b)"
             default: break
             }
-            out.append("\(depth) #\(id) k\(n.kind.rawValue) f\(n.flags) a\(n.actions) [\(n.label)] \(v) \(n.x),\(n.y),\(n.w),\(n.h) v\(n.variant) l\(n.level) r\(n.totalRows) p[\(n.placeholder)] h[\(n.help)]")
+            out.append("\(depth) #\(id) k\(n.kind.rawValue) f\(n.flags) a\(n.actions) [\(n.label)] \(v) \(n.x),\(n.y),\(n.w),\(n.h) v\(n.variant) l\(n.level) r\(n.totalRows) p[\(n.placeholder)] h[\(n.help)] s\(n.style) runs\(Self.runs(n))")
             children[id]!.forEach { go($0, depth + 1) }
         }
         go(root, 0)
         return out
+    }
+
+    /// One run over everything in the node's own style is the same as no runs.
+    static func runs(_ n: MLNode) -> String {
+        if n.runs.count == 1 && n.runs[0].style == n.style { return "[]" }
+        return "\(n.runs.map { "\($0.len):\($0.style)" })"
     }
 }
 
@@ -99,6 +106,7 @@ func copyTree(_ n: CNode) -> CNode {
     let c = CNode(kind: n.kind, label: n.label, value: n.value, frame: n.frame, children: n.children.map(copyTree))
     c.id = n.id; c.flags = n.flags; c.actions = n.actions; c.variant = n.variant; c.level = n.level
     c.placeholder = n.placeholder; c.help = n.help; c.totalRows = n.totalRows; c.ref = n.ref; c.identifier = n.identifier
+    c.style = n.style; c.runs = n.runs
     return c
 }
 
@@ -135,7 +143,7 @@ final class TreeDiffTests: XCTestCase {
         for _ in 0..<Int.random(in: 1...8, using: &rng) {
             let all = nodes(t)
             let (n, p) = all.randomElement(using: &rng)!
-            switch Int.random(in: 0..<7, using: &rng) {
+            switch Int.random(in: 0..<8, using: &rng) {
             case 6:                                                                        // container recreated
                 guard let p, !n.children.isEmpty else { break }
                 let replacement = randomNode()
@@ -154,6 +162,9 @@ final class TreeDiffTests: XCTestCase {
             case 4:                                                                        // text change
                 if case .text(var s) = n.value { s.insert(contentsOf: "XY😀", at: s.index(s.startIndex, offsetBy: s.count / 2)); n.value = .text(s) }
                 else { n.label = "changed" }
+            case 5:                                                                        // style and runs
+                n.style = UInt32.random(in: 0..<4, using: &rng)
+                n.runs = n.value.textLength > 2 && Bool.random(using: &rng) ? [.init(len: 2, style: 9), .init(len: UInt32(n.value.textLength - 2), style: n.style)] : []
             default: n.frame.origin.x += 7; n.flags.formSymmetricDifference(.selected)    // fields
             }
         }
@@ -304,5 +315,58 @@ final class RoleMapTests: XCTestCase {
         XCTAssertNil(AXReader.prune(CNode(kind: .group), isRoot: false))
         let labelled = CNode(kind: .group, label: "Sidebar", children: [leaf])
         XCTAssertTrue(AXReader.prune(labelled, isRoot: false) === labelled)
+    }
+}
+
+final class StyleTests: XCTestCase {
+    func font(_ name: String, _ family: String, _ size: Double) -> [String: Any] {
+        ["AXFontName": name, "AXFontFamily": family, "AXFontSize": NSNumber(value: size)]
+    }
+
+    func testSystemFontWeightsComeFromTheName() {
+        XCTAssertEqual(StyleReader.describe(name: ".SFNS-Semibold", family: ".AppleSystemUIFont", size: 13).2, 600)
+        XCTAssertEqual(StyleReader.describe(name: ".SFNS-Bold", family: ".AppleSystemUIFont", size: 13).2, 700)
+        XCTAssertEqual(StyleReader.describe(name: ".SFNS-Regular", family: ".AppleSystemUIFont", size: 13).1, .system)
+        XCTAssertEqual(StyleReader.describe(name: ".SFNS-RegularItalic", family: ".AppleSystemUIFont", size: 13).3, true)
+        XCTAssertEqual(StyleReader.describe(name: "Menlo-Regular", family: "Menlo", size: 12).1, .mono)
+        XCTAssertEqual(StyleReader.describe(name: "Georgia", family: "Georgia", size: 12).1, .serif)
+        XCTAssertEqual(StyleReader.describe(name: "Helvetica-Bold", family: "Helvetica", size: 12).1, .sans)
+        XCTAssertEqual(StyleReader.describe(name: "Helvetica-Bold", family: "Helvetica", size: 12).2, 700)
+    }
+
+    func testAttributedStringBecomesStyleAndRuns() {
+        let table = TextStyleTable()
+        let red = CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+        let a = NSMutableAttributedString(string: "Hello world", attributes: [
+            NSAttributedString.Key("AXFont"): font(".SFNS-Regular", ".AppleSystemUIFont", 13),
+        ])
+        // "world" in red: two runs, and the second style is the same object for both halves of the red run.
+        a.addAttribute(NSAttributedString.Key("AXForegroundColor"), value: red, range: NSRange(location: 6, length: 5))
+        let s = StyleReader.styled(a, table: table, defaultFG: 0x000000FF)!
+        XCTAssertEqual(s.runs.map(\.len), [6, 5])
+        XCTAssertEqual(s.style, s.runs[0].style)
+        XCTAssertEqual(table.style(s.runs[1].style)?.fg, 0xFF0000FF)
+        XCTAssertEqual(table.style(s.runs[0].style)?.fg, 0x000000FF)
+        XCTAssertEqual(table.font(table.style(s.style)!.font)?.family, "SF Pro")
+        XCTAssertEqual(table.count, 2)
+
+        // One style throughout: no runs, and the same ID as before.
+        let plain = NSAttributedString(string: "Hi", attributes: [NSAttributedString.Key("AXFont"): font(".SFNS-Regular", ".AppleSystemUIFont", 13)])
+        let p = StyleReader.styled(plain, table: table, defaultFG: 0x000000FF)!
+        XCTAssertEqual(p.runs, [])
+        XCTAssertEqual(p.style, s.style)
+    }
+
+    func testStyleChangesAreFieldUpdates() throws {
+        let old = CNode(kind: .window); old.id = 1
+        let t = CNode(kind: .text, value: .text("Hello")); t.id = 2; t.style = 1; t.runs = [.init(len: 2, style: 3), .init(len: 3, style: 1)]
+        old.children = [t]
+        let new = copyTree(old)
+        new.children[0].runs = []
+        let ops = try XCTUnwrap(TreeDiff.ops(old: old, new: new))
+        guard case .update(let u)? = ops.first?.op else { return XCTFail("expected an update") }
+        XCTAssertFalse(u.hasStyle)                         // unchanged
+        XCTAssertEqual(u.runs.map(\.len), [5])            // cleared: one run over everything
+        XCTAssertEqual(u.runs.map(\.style), [1])
     }
 }

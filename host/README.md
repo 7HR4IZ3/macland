@@ -32,6 +32,7 @@ The terminal app you run it from needs Accessibility (System Settings → Privac
 swift build
 .build/debug/macland-host windows                                  # on-screen windows (id, app, title, size)
 .build/debug/macland-host capture Calculator --dump                # read a window, print its tree, then each patch
+.build/debug/macland-host capture Finder --styles                  # also read text styles; prints the style table
 .build/debug/macland-host serve --apps calculator --verbose        # serve on port 7420 (Bonjour unless --no-bonjour)
 .build/debug/macland-host probe calculator "All Clear" 7 Multiply 6 Equals   # headless client: press buttons, check patches
 cd ../client && ./gradlew :desktop-sim:run                         # the desktop simulator against the real host

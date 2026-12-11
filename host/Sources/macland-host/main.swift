@@ -2,7 +2,7 @@
 //
 //   macland-host windows                       on-screen windows (window server list, D20)
 //   macland-host capture <app or window id>    read a window, then re-read every 0.5 s and print each patch
-//          [--seconds N] [--dump]
+//          [--seconds N] [--dump] [--trace] [--styles]
 
 import AppKit
 import Foundation
@@ -39,6 +39,7 @@ func describe(_ n: CNode, depth: Int = 0, max: Int = 400, printed: inout Int) {
     if case .num(let v, _, _) = n.value { line += " = \(v)" }
     if !n.actions.isEmpty { line += " actions:\(n.actions.rawValue)" }
     if n.totalRows > 0 { line += " rows:\(n.totalRows)" }
+    if n.style != 0 { line += " style:\(n.style)\(n.runs.isEmpty ? "" : "+\(n.runs.count) runs")" }
     print(line)
     n.children.forEach { describe($0, depth: depth + 1, max: max, printed: &printed) }
 }
@@ -75,16 +76,31 @@ case "capture":
     }
     let tracker = WindowTracker(windowID: info.windowID)
     var traceOpts = ReadOptions(); traceOpts.trace = args.contains("--trace")
+    let withStyles = args.contains("--styles")
+    var readOpts = ReadOptions()
+    if withStyles { let cache = StyleCache(); traceOpts.styles = cache; readOpts.styles = cache }
     let (tree, stats) = AXReader.read(element, options: traceOpts)
     stats.slow.prefix(30).forEach { print("  slow: \($0)") }
     _ = tracker.update(tree)
     let snapshotBytes = (try? Messages.encodeSnapshot(tracker.snapshot()!))?.count ?? 0
     print("\(info.appName) · window \(info.windowID) · \(tree.count) nodes after pruning (\(stats.elements) elements read) in \(String(format: "%.1f", stats.ms)) ms, \(stats.calls) AX calls, \(stats.errors) errors\(stats.truncated ? ", truncated" : "") · snapshot \(snapshotBytes) bytes")
+    if withStyles {
+        var styled = 0, runs = 0
+        tree.walk { n, _ in if n.style != 0 { styled += 1 }; if !n.runs.isEmpty { runs += 1 } }
+        print(String(format: "styles: %d styled text nodes (%d with runs), %d style reads in %.1f ms, %d unique styles", styled, runs, stats.styleReads, stats.styleMs, TextStyleTable.shared.count))
+        // Font names, sizes and colours only (no text).
+        for id in 1...max(1, UInt32(TextStyleTable.shared.count)) {
+            guard let st = TextStyleTable.shared.style(id), let f = TextStyleTable.shared.font(st.font) else { continue }
+            print(String(format: "  style %d: %@ (%@) %.1f pt, weight %d%@, fg #%08X%@%@", id, f.family, "\(f.generic)", st.size, st.weight,
+                         st.italic ? ", italic" : "", st.fg, st.bg != 0 ? String(format: ", bg #%08X", st.bg) : "", st.deco != 0 ? ", deco \(st.deco)" : ""))
+        }
+    }
     if args.contains("--dump") { var printed = 0; describe(tree, printed: &printed) }
     let end = Date().addingTimeInterval(seconds)
     while Date() < end {
         Thread.sleep(forTimeInterval: 0.5)
-        let (fresh, s) = AXReader.read(element)
+        let (fresh, s) = AXReader.read(element, options: readOpts)
+        if withStyles && s.styleReads > 0 { print(String(format: "         %d style reads, %.1f ms", s.styleReads, s.styleMs)) }
         switch tracker.update(fresh) {
         case .unchanged: break
         case .snapshot: print(String(format: "%6.1f ms  root changed → snapshot", s.ms))
