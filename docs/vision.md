@@ -7,7 +7,7 @@ A spatial operating system for a phone in a Cardboard viewer that works on its o
 ## Two modes
 
 - **Standalone:** the phone runs native spatial apps by itself: media viewer, 360° / spatial video, a browser panel, notes, settings.
-- **Linked:** paired with the Mac host, every Mac window becomes a spatial panel. Panels are **rebuilt natively from the app's accessibility tree** (see [semantic streaming](semantic-streaming.md)), not mirrored as video, with pixels as a fallback.
+- **Linked:** paired with the Mac host, every Mac window becomes a spatial panel. Panels are **rebuilt natively from the app's accessibility tree** (see [semantic streaming](semantic-streaming.md)), not mirrored as video, with pixels as a fallback. In faithful mode a panel looks like the Mac window, fonts, colours and icons included (D137); only its size and text floor change for legibility.
 
 ## What makes it different
 

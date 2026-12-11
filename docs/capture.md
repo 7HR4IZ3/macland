@@ -86,6 +86,18 @@ Anything unmatched gets a new ID. IDs are never reused within a session (D8).
 - **Secure text fields are never read** (and the AX API doesn't expose their values anyway).
 - **A visible indicator on the Mac** (menu bar) whenever anything is being streamed, with one-click pause.
 
+## Phase 2 implementation (2026-12-11)
+
+Built in `host/Sources/MLCapture` and `MLHostCore`; `macland-host capture <app>` reads a window and prints each patch.
+
+- **Done:** window list from the window server with AX titles when Screen Recording is off; `_AXUIElementGetWindow` (looked up at runtime, frame match as fallback) maps CGWindowIDs to AX windows; one serial queue per app; a 250 ms read timeout and 1 s for actions; batched attribute reads; visible rows only above 30 children, with the total count; children outside the nearest scroll view skipped; unlabeled single-child groups collapsed; actions not read for roles where they never matter (static text, images, scroll bars…); notifications mark the app's windows dirty; after-action checks at 0/150/500 ms; 1 Hz background check; reads coalesced (one in flight, one pending).
+- **Stable IDs work on real apps:** Activity Monitor's live table produces 4–9 field updates per read (74–183 bytes), with no insert/remove churn.
+- **Diffs remove last:** nodes inside a container that got a new ID are moved into the new one rather than removed and re-inserted (a SwiftUI wrapper group collapsing or uncollapsing would otherwise resend its whole subtree).
+- **Reads are slower than S1 on some apps:** Calculator (SwiftUI) costs 5–20 ms per AX call, 280 ms–1.9 s per read of 38 elements, and Activity Monitor swings between 190 ms and 2 s while it's sampling. AX requests are served on the app's main thread, so a busy app is slow whatever we do.
+- **SwiftUI builds its AX tree lazily:** the first read of a fresh Calculator window returned 7 nodes; the next read filled in the rest (28 ops).
+- **Reads that hit timeouts are dropped** (up to three in a row) rather than published, so nodes don't vanish and come back.
+- **Next:** re-read only the notified element's subtree (§3.2) instead of the whole window; let actions jump queued reads (D74), which today wait behind a running read; styles (D15, D19) and pixel patches (D25).
+
 ## Tuning checklist (from spike S1)
 
 | Setting | Starting value | Measure with | S1 result (2026-12-10, see [semantic-streaming.md](semantic-streaming.md#app-coverage)) |

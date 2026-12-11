@@ -115,7 +115,7 @@ Declarative rules over the component tree:
 | Progress / status | Chip ornaments |
 
 - **Per-app adapters** override the defaults: small rule files that contributors can own.
-- **Faithful mode ships first** (confirms proposal P5): same scene, rules off.
+- **Faithful mode ships first** (confirms proposal P5): same scene, rules off, and each window looks like the Mac window (D137).
 
 ## Depth and hover (D44)
 

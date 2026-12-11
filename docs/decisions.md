@@ -213,6 +213,7 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 | D134 | **Text floor of 0.9°, with a user text-size setting** (refines D37). Defaults: body ≥ 1.3°, secondary ≥ 1.0°, and no streamed or shell text below 0.9° em; text that would land below the floor is handled by the host resize (D38/D127) and the focus lens (D39), never by drawing it smaller. **Settings → Text size** scales all of these together (about 80%–150%, default 100%) by changing the degrees per point. The panel budget follows: larger text means fewer points across, so the host narrows Mac windows and apps reflow. Below 100% shows a "may be hard to read" note. From spike S3. |
 | D135 | **Eye images at 1.3× by default, with a quality setting** (confirms D48). **Settings → Display quality:** Battery (1.0×), Balanced (1.3×, default), Sharp (1.6×). Thermal step-down (D52) goes down from the chosen level, never up. No direct panel distortion in v1; revisit only if a device test shows soft text at the default. From spike S3. |
 | D136 | **Viewer profile: generic wide when the QR is skipped, and changeable** (refines D118). Skipping the viewer QR picks a generic wide profile (60° per side, 64 mm lenses, Cardboard 2015-style distortion), not the SDK's Cardboard v1. **Settings → Viewer:** scan a QR code, pick a built-in profile (generic wide, Cardboard v1, more as people report them), or fine-tune the current one (field of view, lens spacing, screen-to-lens distance), with a live stereo preview. From spike S3. |
+| D137 | **Faithful mode aims at a 1-1 look** (sharpens D43, D18). A faithful window looks like the Mac window: controls at their AX frames, the real text, fonts (the system font is the Mac's own SF on iOS; lookalikes elsewhere, D17), text and background colours (D15, D16), and icons, images and custom-drawn views cut from the window capture as pixel patches (D25). Controls are drawn by a **macOS-look component set** (bezels, pop-ups, checkboxes, tables, toolbars in light and dark) rather than the shell's glass style. The only intended differences are for legibility in the headset: the host resize (D38), the 0.9° text floor (D134) and contrast correction (D18). Whole-window video stays a fallback, not the base layer. Decided by the owner on 2026-12-11. |
 
 ## Proposed (not yet confirmed)
 
@@ -235,6 +236,7 @@ v1: D56–D63, D66, D67, D69. Later: D64, D65, D68.
 | P15 | ~~Text floor of 0.9°~~ → decided with a text-size setting, see D134 | |
 | P16 | ~~Keep eye images at 1.3×~~ → decided with a quality setting, see D135 | |
 | P17 | ~~Generic wide profile when the viewer QR is skipped~~ → decided with a viewer setting, see D136 | |
+| P18 | **An action that times out acks `ok`, not `busy`** (refines D75). The AX call returned `cannotComplete` after ≈ 1 s, but the action usually still happens; the after-action checks and the 350 ms ack patch then show the real state, so the client ends up correct either way, without flashing an error or rolling back a press that worked. | Phase 2: Calculator's All Clear blocked > 1 s and took effect; `busy` made the client roll back a press that had worked. |
 
 ## Open questions
 

@@ -83,7 +83,7 @@ For content with no useful structure: images, video, canvases, maps, games, cust
 ## Render modes (per window, mixable per region)
 
 - **Spatial:** components re-laid-out for space, with per-app adapters.
-- **Faithful:** native components drawn at their original positions (scaled). The first mode to build.
+- **Faithful:** the Mac window as it is, as close to 1-1 as the AX tree plus pixel patches allow (D137): controls at their original positions, drawn by a macOS-look component set; the real text, fonts and colours; icons, images and custom-drawn views as pixel patches. The only intended differences are for legibility (host resize D38, 0.9° text floor D134, contrast correction D18). The first mode to build.
 - **Pixel:** plain capture.
 
 ## App coverage

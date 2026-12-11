@@ -6,7 +6,8 @@
 // When a subscribed window is read (D22):
 //   - when it's first subscribed,
 //   - after an AX notification from its app (coalesced: at most one read in flight plus one pending),
-//   - 50 / 150 / 500 ms after an action on it (after-action checks), and
+//   - 0 / 150 / 500 ms after an action on it returns (after-action checks; S1: Notes applies a
+//     selection before the call returns, so the first check is immediate), and
 //   - once a second otherwise (slow background check).
 // A read becomes a patch for every subscriber (D11). Seqs of performed actions ride on the next patch;
 // if no patch has carried them 350 ms after the action, an empty patch does, because the client rolls
@@ -165,7 +166,7 @@ public final class HostCore: ServerDelegate {
                 guard r.status == .ok, let c = self.captures[a.windowID] else { return }
                 c.pendingAcks.append(a.seq)
                 // After-action checks (D22), and the acks' deadline.
-                for delay in [0.05, 0.15, 0.5] {
+                for delay in [0.0, 0.15, 0.5] {
                     self.queue.asyncAfter(deadline: .now() + delay) { [weak self] in self?.read(a.windowID) }
                 }
                 self.queue.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.flushAcks(a.windowID, seq: a.seq) }

@@ -65,7 +65,7 @@ The ack goes out as soon as the AX call returns (D32); the visible outcome follo
 | --- | --- |
 | `success` | `ok` |
 | `actionUnsupported` / `attributeUnsupported` | try the next fallback; `error(unsupported)` when none left |
-| `cannotComplete` (timeout) | `busy`; the phone rolls back its prediction |
+| `cannotComplete` (timeout, ≈ 1 s for actions) | `busy`; the phone rolls back its prediction. **P18 proposes `ok` instead**, and the Phase 2 host already does that: the press usually still happens (Calculator's All Clear blocked > 1 s and took effect), and the next patch shows the real state either way |
 | `invalidUIElement` (after re-match fails) | `target_gone` |
 | anything else | `error(reason)` |
 
