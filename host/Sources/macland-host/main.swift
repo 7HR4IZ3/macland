@@ -1,0 +1,97 @@
+// macland-host: the host without the menu bar app, for development and headless runs.
+//
+//   macland-host windows                       on-screen windows (window server list, D20)
+//   macland-host capture <app or window id>    read a window, then re-read every 0.5 s and print each patch
+//          [--seconds N] [--dump]
+
+import AppKit
+import Foundation
+import MLCapture
+import MLProtocol
+
+func eprint(_ s: String) { FileHandle.standardError.write((s + "\n").data(using: .utf8)!) }
+
+func requireAccessibility() {
+    guard Permissions.accessibility(prompt: true) else {
+        eprint("macland-host needs Accessibility: System Settings → Privacy & Security → Accessibility, then run again.")
+        exit(2)
+    }
+}
+
+func findWindow(_ query: String) -> MLWindowInfo? {
+    let windows = WindowServer.windows()
+    if let id = UInt32(query) { return windows.first { $0.windowID == id } }
+    let q = query.lowercased()
+    return windows.first { $0.appName.lowercased() == q || $0.bundleID.lowercased() == q }
+        ?? windows.first { $0.appName.lowercased().contains(q) }
+}
+
+func describe(_ n: CNode, depth: Int = 0, max: Int = 400, printed: inout Int) {
+    guard printed < max else { return }
+    printed += 1
+    var line = String(repeating: "  ", count: depth) + "#\(n.id) \(n.kind)"
+    if let l = n.label { line += " \"\(l.prefix(60))\"" }
+    if case .text(let t) = n.value { line += " = \"\(t.prefix(60))\"" }
+    if case .on(let b) = n.value { line += " = \(b)" }
+    if case .num(let v, _, _) = n.value { line += " = \(v)" }
+    if !n.actions.isEmpty { line += " actions:\(n.actions.rawValue)" }
+    if n.totalRows > 0 { line += " rows:\(n.totalRows)" }
+    print(line)
+    n.children.forEach { describe($0, depth: depth + 1, max: max, printed: &printed) }
+}
+
+func opSummary(_ ops: [MLOp]) -> String {
+    var c: [String: Int] = [:]
+    for o in ops {
+        switch o.op {
+        case .insert?: c["insert", default: 0] += 1
+        case .remove?: c["remove", default: 0] += 1
+        case .update?: c["update", default: 0] += 1
+        case .move?: c["move", default: 0] += 1
+        case .textEdit?: c["text edit", default: 0] += 1
+        case nil: break
+        }
+    }
+    return c.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }.joined(separator: ", ")
+}
+
+let args = Array(CommandLine.arguments.dropFirst())
+switch args.first {
+case "windows":
+    for w in WindowServer.windows() {
+        print("\(w.windowID)\t\(w.appName)\t\(w.title.isEmpty ? "-" : w.title)\t\(w.bounds.w)×\(w.bounds.h)")
+    }
+case "capture":
+    guard args.count >= 2, let info = findWindow(args[1]) else { eprint("usage: macland-host capture <app or window id> [--seconds N] [--dump]"); exit(1) }
+    requireAccessibility()
+    AppQueues.setTimeout()
+    let seconds = args.firstIndex(of: "--seconds").flatMap { Double(args[$0 + 1]) } ?? 10
+    let bounds = CGRect(x: Int(info.bounds.x), y: Int(info.bounds.y), width: Int(info.bounds.w), height: Int(info.bounds.h))
+    guard let element = WindowServer.axWindow(pid: info.pid, windowID: info.windowID, bounds: bounds) else {
+        eprint("no AX window for \(info.windowID) (\(info.appName))"); exit(1)
+    }
+    let tracker = WindowTracker(windowID: info.windowID)
+    var traceOpts = ReadOptions(); traceOpts.trace = args.contains("--trace")
+    let (tree, stats) = AXReader.read(element, options: traceOpts)
+    stats.slow.prefix(30).forEach { print("  slow: \($0)") }
+    _ = tracker.update(tree)
+    let snapshotBytes = (try? Messages.encodeSnapshot(tracker.snapshot()!))?.count ?? 0
+    print("\(info.appName) · window \(info.windowID) · \(tree.count) nodes after pruning (\(stats.elements) elements read) in \(String(format: "%.1f", stats.ms)) ms, \(stats.calls) AX calls, \(stats.errors) errors\(stats.truncated ? ", truncated" : "") · snapshot \(snapshotBytes) bytes")
+    if args.contains("--dump") { var printed = 0; describe(tree, printed: &printed) }
+    let end = Date().addingTimeInterval(seconds)
+    while Date() < end {
+        Thread.sleep(forTimeInterval: 0.5)
+        let (fresh, s) = AXReader.read(element)
+        switch tracker.update(fresh) {
+        case .unchanged: break
+        case .snapshot: print(String(format: "%6.1f ms  root changed → snapshot", s.ms))
+        case .patch(let p):
+            var lane = MLPatchLane(); lane.patch = p
+            let bytes = (try? lane.serializedBytes() as [UInt8])?.count ?? 0
+            print(String(format: "%6.1f ms  rev %d: %@ (%d bytes)", s.ms, p.rev, opSummary(p.ops), bytes))
+        }
+    }
+default:
+    eprint("usage: macland-host windows | capture <app or window id> [--seconds N] [--dump]")
+    exit(1)
+}

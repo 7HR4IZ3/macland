@@ -1,9 +1,285 @@
+import ApplicationServices
+import MLProtocol
+import SwiftProtobuf
 import XCTest
 @testable import MLCapture
 
-/// Placeholder. AX integration tests run locally against TestApp (D82), not in CI.
-final class MLCaptureTests: XCTestCase {
-    func testModuleLoads() {
-        XCTAssertEqual(MLCaptureInfo.module, "MLCapture")
+// Capture logic without a live app: diffs checked against a copy of the client's patch rules
+// (shared-core WindowModel), ID matching, role mapping. AX integration runs locally (`macland-host capture`).
+
+/// The client's view of a window, applying snapshots and patches the way shared-core WindowModel does.
+struct ClientModel {
+    var nodes: [UInt32: MLNode] = [:]
+    var parent: [UInt32: UInt32] = [:]
+    var children: [UInt32: [UInt32]] = [:]
+    var root: UInt32 = 0
+
+    init(_ s: MLSnapshot) {
+        var stack: [(UInt32, Int)] = []
+        for n in s.nodes {
+            nodes[n.id] = n; children[n.id] = []
+            while let last = stack.last, last.1 == 0 { stack.removeLast() }
+            if let (p, left) = stack.popLast() {
+                children[p]!.append(n.id); parent[n.id] = p
+                stack.append((p, left - 1))
+            } else { root = n.id }
+            if n.childCount > 0 { stack.append((n.id, Int(n.childCount))) }
+        }
+    }
+
+    mutating func apply(_ ops: [MLOp]) throws {
+        for op in ops {
+            switch op.op {
+            case .insert(let i)?:
+                guard children[i.parent] != nil, nodes[i.node.id] == nil else { throw ProtocolError("bad insert \(i.node.id)") }
+                nodes[i.node.id] = i.node; children[i.node.id] = []; parent[i.node.id] = i.parent
+                children[i.parent]!.insert(i.node.id, at: min(Int(i.index), children[i.parent]!.count))
+            case .remove(let id)?:
+                guard nodes[id] != nil, id != root else { throw ProtocolError("bad remove \(id)") }
+                children[parent[id]!]!.removeAll { $0 == id }
+                var todo = [id]
+                while let x = todo.popLast() { todo += children[x] ?? []; nodes[x] = nil; children[x] = nil; parent[x] = nil }
+            case .update(let u)?:
+                guard var n = nodes[u.id] else { throw ProtocolError("bad update \(u.id)") }
+                if u.value != nil { n.value = nil }   // the oneof is replaced, not merged
+                try n.merge(serializedBytes: try u.serializedBytes() as [UInt8])
+                nodes[u.id] = n
+            case .move(let m)?:
+                guard nodes[m.id] != nil, children[m.parent] != nil else { throw ProtocolError("bad move \(m.id)") }
+                var p: UInt32? = m.parent
+                while let x = p { if x == m.id { throw ProtocolError("move into own subtree") }; p = parent[x] }
+                children[parent[m.id]!]!.removeAll { $0 == m.id }
+                children[m.parent]!.insert(m.id, at: min(Int(m.index), children[m.parent]!.count)); parent[m.id] = m.parent
+            case .textEdit(let t)?:
+                guard var n = nodes[t.id] else { throw ProtocolError("bad edit") }
+                var s: [UInt16] = []
+                if case .text(let old)? = n.value { s = Array(old.utf16) }
+                let o = Int(t.edit.offset), d = Int(t.edit.deleteCount)
+                guard o + d <= s.count else { throw ProtocolError("edit out of range") }
+                s.replaceSubrange(o..<o + d, with: Array(t.edit.insert.utf16))
+                n.value = .text(String(decoding: s, as: UTF16.self))
+                nodes[t.id] = n
+            case nil: break
+            }
+        }
+    }
+
+    /// Fields as the client sees them, tree in pre-order (child counts and empty-vs-absent ignored).
+    func describe() -> [String] {
+        var out: [String] = []
+        func go(_ id: UInt32, _ depth: Int) {
+            let n = nodes[id]!
+            var v = "-"
+            switch n.value {
+            case .text(let s)?: v = "t:" + s
+            case .num(let r)?: v = "n:\(r.value)/\(r.min)/\(r.max)"
+            case .on(let b)?: v = "o:\(b)"
+            default: break
+            }
+            out.append("\(depth) #\(id) k\(n.kind.rawValue) f\(n.flags) a\(n.actions) [\(n.label)] \(v) \(n.x),\(n.y),\(n.w),\(n.h) v\(n.variant) l\(n.level) r\(n.totalRows) p[\(n.placeholder)] h[\(n.help)]")
+            children[id]!.forEach { go($0, depth + 1) }
+        }
+        go(root, 0)
+        return out
+    }
+}
+
+struct SplitMix: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E3779B97F4A7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+        return z ^ (z >> 31)
+    }
+}
+
+func copyTree(_ n: CNode) -> CNode {
+    let c = CNode(kind: n.kind, label: n.label, value: n.value, frame: n.frame, children: n.children.map(copyTree))
+    c.id = n.id; c.flags = n.flags; c.actions = n.actions; c.variant = n.variant; c.level = n.level
+    c.placeholder = n.placeholder; c.help = n.help; c.totalRows = n.totalRows; c.ref = n.ref; c.identifier = n.identifier
+    return c
+}
+
+final class TreeDiffTests: XCTestCase {
+    var rng = SplitMix(state: 42)
+    var nextID: UInt32 = 1
+
+    func randomNode() -> CNode {
+        let kinds: [MLKind] = [.group, .button, .text, .textArea, .toggle, .list, .row]
+        let n = CNode(kind: kinds.randomElement(using: &rng)!)
+        n.id = nextID; nextID += 1
+        n.label = Bool.random(using: &rng) ? "L\(Int.random(in: 0..<5, using: &rng))" : nil
+        n.frame = CGRect(x: Int.random(in: 0..<500, using: &rng), y: Int.random(in: 0..<500, using: &rng), width: 40, height: 20)
+        if n.kind == .text || n.kind == .textArea { n.value = .text(String(repeating: "abc😀 ", count: Int.random(in: 0..<30, using: &rng))) }
+        if n.kind == .toggle { n.value = .on(Bool.random(using: &rng)) }
+        return n
+    }
+
+    func randomTree(size: Int) -> CNode {
+        let root = CNode(kind: .window); root.id = nextID; nextID += 1
+        var all = [root]
+        for _ in 0..<size {
+            let n = randomNode()
+            let p = all.randomElement(using: &rng)!
+            p.children.insert(n, at: Int.random(in: 0...p.children.count, using: &rng))
+            all.append(n)
+        }
+        return root
+    }
+
+    func nodes(_ t: CNode) -> [(CNode, CNode?)] { var out: [(CNode, CNode?)] = []; t.walk { out.append(($0, $1)) }; return out }
+
+    func mutate(_ t: CNode) {
+        for _ in 0..<Int.random(in: 1...8, using: &rng) {
+            let all = nodes(t)
+            let (n, p) = all.randomElement(using: &rng)!
+            switch Int.random(in: 0..<6, using: &rng) {
+            case 0: if let p { p.children.removeAll { $0 === n } }                     // remove subtree
+            case 1: n.children.insert(randomNode(), at: Int.random(in: 0...n.children.count, using: &rng))   // insert
+            case 2:                                                                        // move elsewhere
+                guard let p else { break }
+                var inSubtree = Set<UInt32>(); n.walk { x, _ in inSubtree.insert(x.id) }
+                let targets = all.map(\.0).filter { !inSubtree.contains($0.id) }
+                guard let dest = targets.randomElement(using: &rng) else { break }
+                p.children.removeAll { $0 === n }
+                dest.children.insert(n, at: Int.random(in: 0...dest.children.count, using: &rng))
+            case 3: n.children.shuffle(using: &rng)                                        // reorder
+            case 4:                                                                        // text change
+                if case .text(var s) = n.value { s.insert(contentsOf: "XY😀", at: s.index(s.startIndex, offsetBy: s.count / 2)); n.value = .text(s) }
+                else { n.label = "changed" }
+            default: n.frame.origin.x += 7; n.flags.formSymmetricDifference(.selected)    // fields
+            }
+        }
+    }
+
+    func testRandomDiffsReproduceTheNewTree() throws {
+        var opCounts: [String: Int] = [:]
+        defer {
+            // The mutations must exercise every op kind, or this test proves little.
+            for k in ["insert", "remove", "update", "move", "textEdit"] { XCTAssertGreaterThan(opCounts[k] ?? 0, 100, k) }
+        }
+        for round in 0..<1000 {
+            let old = randomTree(size: Int.random(in: 0..<40, using: &rng))
+            let new = copyTree(old)
+            mutate(new)
+            let ops = try XCTUnwrap(TreeDiff.ops(old: old, new: new))
+            for o in ops {
+                switch o.op {
+                case .insert?: opCounts["insert", default: 0] += 1
+                case .remove?: opCounts["remove", default: 0] += 1
+                case .update?: opCounts["update", default: 0] += 1
+                case .move?: opCounts["move", default: 0] += 1
+                case .textEdit?: opCounts["textEdit", default: 0] += 1
+                case nil: break
+                }
+            }
+            var client = ClientModel(old.snapshot(windowID: 1, rev: 1))
+            try client.apply(ops)
+            XCTAssertEqual(client.describe(), ClientModel(new.snapshot(windowID: 1, rev: 2)).describe(), "round \(round)")
+        }
+    }
+
+    func testUnchangedTreeHasNoOps() throws {
+        let t = randomTree(size: 30)
+        XCTAssertEqual(try XCTUnwrap(TreeDiff.ops(old: t, new: copyTree(t))).count, 0)
+    }
+
+    func testOneMoveForRotation() throws {
+        let root = CNode(kind: .list); root.id = 1
+        root.children = (2...6).map { i in let c = CNode(kind: .row); c.id = UInt32(i); return c }
+        let new = copyTree(root)
+        new.children.append(new.children.removeFirst())   // a, b, c, d, e → b, c, d, e, a
+        let ops = try XCTUnwrap(TreeDiff.ops(old: root, new: new))
+        XCTAssertEqual(ops.count, 1)
+        guard case .move(let m)? = ops.first?.op else { return XCTFail("expected a move") }
+        XCTAssertEqual(m.id, 2); XCTAssertEqual(m.index, 4)
+    }
+
+    func testTextEditKeepsSurrogatePairsWhole() {
+        let e = TreeDiff.textEdit("a😀b", "a😃b")   // same lead surrogate, different trail
+        XCTAssertEqual(e.offset, 1); XCTAssertEqual(e.deleteCount, 2); XCTAssertEqual(e.insert, "😃")
+        let ins = TreeDiff.textEdit("hello world", "hello brave world")
+        XCTAssertEqual(ins.offset, 6); XCTAssertEqual(ins.deleteCount, 0); XCTAssertEqual(ins.insert, "brave ")
+    }
+
+    func testRootChangeAsksForSnapshot() {
+        let a = CNode(kind: .window); a.id = 1
+        let b = CNode(kind: .window); b.id = 2
+        XCTAssertNil(TreeDiff.ops(old: a, new: b))
+    }
+}
+
+final class IDAssignerTests: XCTestCase {
+    func tree(_ labels: [String], refs: [ElementRef?]) -> CNode {
+        let root = CNode(kind: .window)
+        root.children = zip(labels, refs).map { l, r in let c = CNode(kind: .button, label: l); c.ref = r; return c }
+        return root
+    }
+
+    func testSameElementKeepsItsID() {
+        let ids = IDAssigner()
+        let r1 = ElementRef(AXUIElementCreateApplication(101)), r2 = ElementRef(AXUIElementCreateApplication(102))
+        let first = tree(["A", "B"], refs: [r1, r2])
+        ids.assign(first, previous: nil)
+        // Same elements, swapped order and new labels: identity wins.
+        let second = tree(["Y", "X"], refs: [ElementRef(AXUIElementCreateApplication(102)), ElementRef(AXUIElementCreateApplication(101))])
+        ids.assign(second, previous: first)
+        XCTAssertEqual(second.children[0].id, first.children[1].id)
+        XCTAssertEqual(second.children[1].id, first.children[0].id)
+        XCTAssertEqual(second.id, first.id)
+    }
+
+    func testRecreatedElementsMatchByLabelThenPosition() {
+        let ids = IDAssigner()
+        let first = tree(["Save", "Cancel", "Help"], refs: [nil, nil, nil])
+        ids.assign(first, previous: nil)
+        let second = tree(["Cancel", "Save", "New"], refs: [nil, nil, nil])
+        ids.assign(second, previous: first)
+        XCTAssertEqual(second.children[0].id, first.children[1].id)   // Cancel by label
+        XCTAssertEqual(second.children[1].id, first.children[0].id)   // Save by label
+        XCTAssertEqual(second.children[2].id, first.children[2].id)   // New takes Help's slot by position
+    }
+
+    func testNewNodesGetFreshIDsNeverReused() {
+        let ids = IDAssigner()
+        let first = tree(["A"], refs: [nil])
+        ids.assign(first, previous: nil)
+        let gone = first.children[0].id
+        let second = tree([], refs: [])
+        ids.assign(second, previous: first)
+        let third = CNode(kind: .window); third.children = [CNode(kind: .toggle, label: "T")]
+        ids.assign(third, previous: second)
+        XCTAssertNotEqual(third.children[0].id, gone)
+        XCTAssertGreaterThan(third.children[0].id, gone)
+    }
+}
+
+final class RoleMapTests: XCTestCase {
+    func testKinds() {
+        XCTAssertEqual(RoleMap.kind(role: "AXButton", subrole: "AXCloseButton", hasChildren: false, needsPixels: false).0, .button)
+        XCTAssertEqual(RoleMap.kind(role: "AXButton", subrole: "AXCloseButton", hasChildren: false, needsPixels: false).1, UInt32(MLButtonVariant.close.rawValue))
+        XCTAssertEqual(RoleMap.kind(role: "AXTextField", subrole: "AXSecureTextField", hasChildren: false, needsPixels: false).0, .secureField)
+        XCTAssertEqual(RoleMap.kind(role: "AXRadioButton", subrole: "AXTabButton", hasChildren: false, needsPixels: false).0, .tab)
+        XCTAssertEqual(RoleMap.kind(role: "AXSomethingNew", subrole: nil, hasChildren: true, needsPixels: false).0, .group)
+        XCTAssertEqual(RoleMap.kind(role: "AXSomethingNew", subrole: nil, hasChildren: false, needsPixels: false).0, .opaque)
+    }
+
+    func testActions() {
+        var custom: [String] = []
+        let a = RoleMap.actions(["AXPress", "AXShowMenu", "Name:Archive", "AXPrivateThing"], kind: .button, custom: &custom)
+        XCTAssertEqual(a, [.press, .showMenu])
+        XCTAssertEqual(custom, ["Name:Archive"])
+        XCTAssertTrue(RoleMap.actions([], kind: .textField, custom: &custom).contains([.setValue, .focus]))
+    }
+
+    func testPruneCollapsesWrappers() {
+        let leaf = CNode(kind: .button, label: "OK")
+        let wrapper = CNode(kind: .group, children: [leaf])
+        XCTAssertTrue(AXReader.prune(wrapper, isRoot: false) === leaf)
+        XCTAssertNil(AXReader.prune(CNode(kind: .group), isRoot: false))
+        let labelled = CNode(kind: .group, label: "Sidebar", children: [leaf])
+        XCTAssertTrue(AXReader.prune(labelled, isRoot: false) === labelled)
     }
 }

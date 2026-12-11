@@ -8,6 +8,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "MLHostCore", targets: ["MLHostCore"]),
+        .executable(name: "macland-host", targets: ["macland-host"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-protobuf", from: "1.43.0"),
@@ -30,7 +31,8 @@ let package = Package(
             name: "MLHostCore",
             dependencies: ["MLProtocol", "MLCapture", "MLRouter", "MLServer", "MLInput"]
         ),
+        .executableTarget(name: "macland-host", dependencies: ["MLHostCore", "MLCapture", "MLProtocol"]),
         .testTarget(name: "MLProtocolTests", dependencies: ["MLProtocol"]),
-        .testTarget(name: "MLCaptureTests", dependencies: ["MLCapture"]),
+        .testTarget(name: "MLCaptureTests", dependencies: ["MLCapture", "MLProtocol", .product(name: "SwiftProtobuf", package: "swift-protobuf")]),
     ]
 )
