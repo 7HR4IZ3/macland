@@ -11,7 +11,7 @@ MACLand Host: the Mac side. Design: [docs/code-structure.md](../docs/code-struct
 | `MLInput` | Headset input mode |
 | `MLHostCore` | Wires it all together |
 | `macland-host` | Command-line host for development and headless runs |
-| `App/` | Menu bar app (Xcode project; not created yet) |
+| `App/` | Menu bar app (xcodegen project; see its README) |
 | `TestApp/` | Fixture app for integration tests (not created yet) |
 
 ```sh
