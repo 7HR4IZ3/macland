@@ -173,10 +173,29 @@ final class Probe {
         var ok = true
         for (i, label) in labels.enumerated() {
             let seq = UInt32(i + 1)
-            guard let target = queue.sync(execute: { nodes.values.first { ($0.kind == .button) && ($0.label == label) } }) else {
-                print("no button \"\(label)\""); ok = false; continue
+            var a = MLAction(); a.seq = seq; a.windowID = windowID; a.rev = queue.sync { rev }
+            let target: MLNode
+            if label.hasPrefix("@") {
+                // "@x,y": a pointer click at that window point (pixel mode, D138), on the window node.
+                let xy = label.dropFirst().split(separator: ",").compactMap { Float($0) }
+                guard xy.count == 2, let w = queue.sync(execute: { nodes.values.first { $0.kind == .window } }) else { print("bad point \(label)"); ok = false; continue }
+                target = w
+                a.type = .pointer
+                a.pointer = .with { $0.x = xy[0]; $0.y = xy[1]; $0.phase = .click }
+            } else if label.hasPrefix("keys:") {
+                // "keys:TEXT": keystrokes to whatever has focus in the window (typing after a pointer click).
+                guard let w = queue.sync(execute: { nodes.values.first { $0.kind == .window } }) else { ok = false; continue }
+                target = w
+                a.type = .typeText
+                a.text = String(label.dropFirst(5))
+            } else {
+                guard let t = queue.sync(execute: { nodes.values.first { ($0.kind == .button) && ($0.label == label) } }) else {
+                    print("no button \"\(label)\""); ok = false; continue
+                }
+                target = t
+                a.type = .press
             }
-            var a = MLAction(); a.seq = seq; a.windowID = windowID; a.node = target.id; a.rev = queue.sync { rev }; a.type = .press
+            a.node = target.id
             let sent = Date()
             queue.sync { send { try out.send(action: a) } }
             let acked = wait(2, until: { acks[seq] != nil })

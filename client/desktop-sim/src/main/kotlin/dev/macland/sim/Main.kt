@@ -51,8 +51,14 @@ import dev.macland.core.input.DwellMachine
 import dev.macland.core.session.ViewNode
 import dev.macland.proto.v1.ActionType
 import dev.macland.proto.v1.Kind
+import dev.macland.proto.v1.Delta
+import dev.macland.proto.v1.PointerArg
+import dev.macland.proto.v1.PointerPhase
+import dev.macland.proto.v1.ScrollArg
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import dev.macland.ui.panel.Glass
 import dev.macland.ui.panel.Reticle
+import dev.macland.ui.panel.TitleRow
 import dev.macland.ui.panel.WindowPanel
 import java.io.File
 import kotlin.math.min
@@ -108,11 +114,27 @@ fun main(args: Array<String>) {
 }
 
 /** Gaze and focus shared between the UI and key handling. */
-private object Ui { var focused: Pair<Int, Int>? = null }
+private object Ui {
+    var focused: Pair<Int, Int>? = null
+    /** The last press on a control (window, node, ms): a second one soon after opens it (double click). */
+    var lastPress: Triple<Int, Int, Long>? = null
+    /** Wheel movement not sent yet, per window: (node, dx, dy) in points. */
+    val scroll = mutableMapOf<Int, Triple<Int, Float, Float>>()
+}
+
+/** Keys with no character, as the host's `Synth.keys` takes them (AppKit's arrow characters U+F700–F703). */
+private val windowKeys = mapOf(Key.Enter to "\n", Key.Backspace to "\u0008", Key.Tab to "\t", Key.Escape to "\u001b", Key.Delete to "\u007f",
+    Key.DirectionUp to "\uF700", Key.DirectionDown to "\uF701", Key.DirectionLeft to "\uF702", Key.DirectionRight to "\uF703")
 
 private fun handleKey(type: KeyEventType, key: Key, cp: Int, s: SimState, conn: Connection): Boolean {
     val (wid, nid) = Ui.focused ?: return false
     if (type != KeyEventType.KeyDown) return false
+    // Focus on the window itself (after a pointer click, pixel mode): keystrokes go to whatever has focus on the Mac.
+    if (s.windows.getOrNull(s.windowIds.indexOf(wid))?.second?.id == nid) {
+        val text = windowKeys[key] ?: if (cp >= 32) String(Character.toChars(cp)) else return false
+        conn.act(wid, nid, ActionType.ACTION_TYPE_TYPE_TEXT, text = text)
+        return true
+    }
     when (key) {
         Key.Escape -> { Ui.focused = null; return true }
         Key.Enter -> { conn.act(wid, nid, ActionType.ACTION_TYPE_CONFIRM); Ui.focused = null; return true }
@@ -151,12 +173,19 @@ fun SimApp(s: SimState, conn: Connection?) {
     var now by remember { mutableStateOf(0L) }
     LaunchedEffect(Unit) {
         var last = 0L
+        var lastScroll = 0L
         while (true) withFrameMillis { t ->
             val dt = if (last == 0L) 16 else t - last; last = t; now = System.currentTimeMillis()
             val g = gaze
             val ev = dwell.update(g?.let { it.windowId to it.node.id }, dt)
             progress = dwell.progress
             if (ev is DwellEvent.Fire<*> && g != null && conn != null) actOn(conn, g.windowId, g.node, g.localX)
+            // Wheel movement goes out ~15 times a second (the host allows 20 actions/s per app, D77).
+            if (conn != null && t - lastScroll >= 66 && Ui.scroll.isNotEmpty()) {
+                lastScroll = t
+                Ui.scroll.forEach { (wid, v) -> conn.act(wid, v.first, ActionType.ACTION_TYPE_SCROLL, scroll = ScrollArg(points = Delta(v.second, v.third))) }
+                Ui.scroll.clear()
+            }
         }
     }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF060B1C), Color(0xFF16244D), Color(0xFF0A1230))))) {
@@ -174,13 +203,43 @@ fun SimApp(s: SimState, conn: Connection?) {
                     val px = s.pixels[wid]
                     val panelModifier = Modifier.offset(x = shake.dp)
                             .onPointerEvent(PointerEventType.Move) { e ->
-                                val p = e.changes.first().position; val pt = Offset(p.x / density, p.y / density - 28f)   // below the title row
+                                val p = e.changes.first().position; val pt = Offset(p.x / density, p.y / density - TitleRow.value)   // below the title row
                                 pointer = wid to pt
                                 val hit = root.children.firstNotNullOfOrNull { c -> c.hitTest(pt.x / scale, pt.y / scale) }
                                 gaze = hit?.let { Gaze(wid, it, pt.x / scale - absX(root, it.id)) }
                             }
                             .onPointerEvent(PointerEventType.Exit) { gaze = null; pointer = null }
-                            .onPointerEvent(PointerEventType.Press) { gaze?.let { g -> conn?.let { actOn(it, g.windowId, g.node, g.localX) }; dwell.reset(markFired = true) } }
+                            .onPointerEvent(PointerEventType.Press) { e ->
+                                val c = conn ?: return@onPointerEvent
+                                val pt = pointer?.takeIf { it.first == wid }?.second ?: return@onPointerEvent
+                                val g = gaze
+                                val right = e.buttons.isSecondaryPressed
+                                dwell.reset(markFired = true)
+                                when {
+                                    // Pixel mode (D138): where the tree has no control, or for a right click, click
+                                    // at that point; keystrokes then go to whatever the click focused.
+                                    px != null && (g == null || right) -> {
+                                        val phase = if (right) PointerPhase.POINTER_PHASE_RIGHT_CLICK else PointerPhase.POINTER_PHASE_CLICK
+                                        c.act(wid, root.id, ActionType.ACTION_TYPE_POINTER, pointer = PointerArg(pt.x / scale, pt.y / scale, phase))
+                                        Ui.focused = wid to root.id
+                                    }
+                                    g == null -> {}
+                                    right -> c.act(g.windowId, g.node.id, ActionType.ACTION_TYPE_SHOW_MENU)
+                                    else -> {
+                                        val now = System.currentTimeMillis()
+                                        val again = Ui.lastPress?.let { it.first == g.windowId && it.second == g.node.id && now - it.third < 450 } == true
+                                        Ui.lastPress = Triple(g.windowId, g.node.id, now)
+                                        if (again) c.act(g.windowId, g.node.id, ActionType.ACTION_TYPE_OPEN) else actOn(c, g.windowId, g.node, g.localX)
+                                    }
+                                }
+                            }
+                            .onPointerEvent(PointerEventType.Scroll) { e ->
+                                val pt = pointer?.takeIf { it.first == wid }?.second ?: return@onPointerEvent
+                                val d = e.changes.first().scrollDelta
+                                val target = root.children.firstNotNullOfOrNull { it.scrollAt(pt.x / scale, pt.y / scale) } ?: root
+                                val prev = Ui.scroll[wid]?.takeIf { it.first == target.id }
+                                Ui.scroll[wid] = Triple(target.id, (prev?.second ?: 0f) + d.x * 30f, (prev?.third ?: 0f) + d.y * 30f)
+                            }
                     val overlay: @Composable () -> Unit = {
                             // D21/D123: the app isn't answering; its last picture stays, dimmed, with a short note.
                             if (wid in s.notResponding) Box(Modifier.fillMaxSize().background(Color(0x8C000000)), contentAlignment = Alignment.Center) {
@@ -196,6 +255,13 @@ fun SimApp(s: SimState, conn: Connection?) {
             }
         }
     }
+}
+
+/** The innermost scroll area at a point (relative to the parent), like `hitTest`. */
+private fun ViewNode.scrollAt(px: Float, py: Float): ViewNode? {
+    if (px < x || py < y || px > x + w || py > y + h) return null
+    for (c in children.asReversed()) c.scrollAt(px - x, py - y)?.let { return it }
+    return if (kind == Kind.KIND_SCROLL) this else null
 }
 
 private fun absX(root: ViewNode, id: Int): Float {

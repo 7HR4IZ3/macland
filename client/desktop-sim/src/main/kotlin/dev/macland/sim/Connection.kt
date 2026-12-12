@@ -161,8 +161,9 @@ class Connection(private val host: String, private val port: Int, private val cr
     }
 
     /** Sends an action (predicted locally at once, D32). */
-    fun act(windowId: Int, nodeId: Int, type: ActionType, text: String? = null) = synchronized(lock) {
-        session.act(windowId, nodeId, type, text = text, nowMs = now()); flush(); refresh()
+    fun act(windowId: Int, nodeId: Int, type: ActionType, text: String? = null,
+            pointer: dev.macland.proto.v1.PointerArg? = null, scroll: dev.macland.proto.v1.ScrollArg? = null) = synchronized(lock) {
+        session.act(windowId, nodeId, type, text = text, pointer = pointer, scroll = scroll, nowMs = now()); flush(); refresh()
     }
 
     private fun flush() {

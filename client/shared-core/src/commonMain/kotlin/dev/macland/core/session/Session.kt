@@ -12,6 +12,8 @@ import dev.macland.core.protocol.ProtocolInfo
 import dev.macland.core.protocol.sendAction
 import dev.macland.core.protocol.sendControl
 import dev.macland.proto.v1.AckStatus
+import dev.macland.proto.v1.ScrollArg
+import dev.macland.proto.v1.PointerArg
 import dev.macland.proto.v1.AuthResult
 import dev.macland.proto.v1.KeyframeRequest
 import dev.macland.proto.v1.PanelBudget
@@ -184,11 +186,15 @@ class ClientSession(
      * Sends an action and predicts its effect immediately (D32). Returns the sequence number,
      * or null if the target isn't known (nothing is sent: the host would answer target_gone anyway).
      */
-    fun act(windowId: Int, nodeId: Int, type: ActionType, text: String? = null, number: Double? = null, on: Boolean? = null, nowMs: Long): Int? {
+    fun act(windowId: Int, nodeId: Int, type: ActionType, text: String? = null, number: Double? = null, on: Boolean? = null,
+            pointer: PointerArg? = null, scroll: ScrollArg? = null, nowMs: Long): Int? {
         val model = models[windowId] ?: return null
         val node = model[nodeId] ?: return null
         val seq = nextSeq++
-        outgoing.sendAction(Action(seq = seq, window_id = windowId, node = nodeId, rev = model.rev, type = type, text = text, number = number, on = on))
+        outgoing.sendAction(Action(seq = seq, window_id = windowId, node = nodeId, rev = model.rev, type = type, text = text, number = number, on = on,
+            pointer = pointer, scroll = scroll))
+        // Typing at the window itself (pixel mode) goes to whatever has focus on the Mac: nothing to predict.
+        if (node.kind == Kind.KIND_WINDOW) return seq
         predict(seq, windowId, node, type, text, on)?.let { p ->
             p.deadlineMs = nowMs + PREDICTION_TIMEOUT_MS + rttMs
             predictions[seq] = p

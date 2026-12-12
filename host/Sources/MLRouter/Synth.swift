@@ -81,13 +81,14 @@ public enum Synth {
     }
 
     /// A click (count 2 = double click) or right click at `point`.
-    public static func click(at point: CGPoint, count: Int = 1, right: Bool = false) throws {
+    /// `state` is the first click's number: 2 makes a lone click the second of a double click.
+    public static func click(at point: CGPoint, count: Int = 1, right: Bool = false, state: Int = 1) throws {
         let (down, up, button): (CGEventType, CGEventType, CGMouseButton) = right ? (.rightMouseDown, .rightMouseUp, .right) : (.leftMouseDown, .leftMouseUp, .left)
         try withCursor(at: point) {
             for n in 1...max(1, count) {
                 for type in [down, up] {
                     let e = CGEvent(mouseEventSource: source(), mouseType: type, mouseCursorPosition: point, mouseButton: button)
-                    e?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
+                    e?.setIntegerValueField(.mouseEventClickState, value: Int64(state + n - 1))
                     try post(e)
                 }
             }
@@ -117,6 +118,26 @@ public enum Synth {
             }
             i += n
         }
+    }
+
+    /// Like `type`, one character per event, and Return, Tab, Delete, Escape and the arrows (U+F700–F703, AppKit's function-key
+    /// characters) are sent as their keys, so they work in any app (typing into pixel regions, D138).
+    public static func keys(_ text: String) throws {
+        let codes: [Unicode.Scalar: CGKeyCode] = ["\n": 36, "\r": 36, "\t": 48, "\u{8}": 51, "\u{7f}": 117, "\u{1b}": 53,
+                                                  "\u{F700}": 126, "\u{F701}": 125, "\u{F702}": 123, "\u{F703}": 124]
+        // One event per character, like a keyboard: apps that handle keys (Calculator, games, web pages'
+        // key handlers) take only the first character of a longer event.
+        for ch in text {
+            if ch.unicodeScalars.count == 1, let code = codes[ch.unicodeScalars.first!] { try key(code, flags: []) }
+            else { try type(String(ch)) }
+        }
+    }
+
+    /// A window's frame in screen points, from the window server (current, unlike the 1 s window list).
+    public static func windowBounds(_ id: CGWindowID) -> CGRect? {
+        guard let list = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]],
+              let b = list.first?[kCGWindowBounds as String] else { return nil }
+        return CGRect(dictionaryRepresentation: b as! CFDictionary)
     }
 
     /// A key with modifiers, e.g. ⌘W (key 13) or ⌘A (key 0).

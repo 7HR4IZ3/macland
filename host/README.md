@@ -36,6 +36,7 @@ swift build
 .build/debug/macland-host capture Finder --pixels                  # sample fills and icon patches from the window capture
 .build/debug/macland-host serve --apps calculator --verbose --pair # serve on port 7420 (TLS, Bonjour unless --no-bonjour); --pair prints a pairing QR + link
 .build/debug/macland-host probe calculator "All Clear" 7 Multiply 6 Equals --pair 'LINK'   # headless client: pair, press buttons, check patches
+.build/debug/macland-host probe calculator "All Clear" @34,211 keys:3*4=          # steps can also be pointer clicks at window points and keystrokes
 cd ../client && ./gradlew :desktop-sim:run --args="--pair 'LINK'"   # the desktop simulator: pair once, later runs need no --pair
 .build/debug/macland-host devices                                  # paired devices; `revoke <id|all>` removes them
 ```

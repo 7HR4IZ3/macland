@@ -38,6 +38,7 @@ public enum Router {
     static let forceSynthesized = ProcessInfo.processInfo.environment["ML_FORCE_SYNTH"] != nil
 
     public static func perform(_ a: MLAction, on node: CNode, in t: Target) -> Result {
+        if a.type == .pointer { return pointer(a, t) }
         guard let el = node.ref?.element else { return Result(.targetGone, "no element") }
         AXUIElementSetMessagingTimeout(el, actionTimeout)
         if let w = t.window { AXUIElementSetMessagingTimeout(w, actionTimeout) }
@@ -84,6 +85,9 @@ public enum Router {
             }
         case .typeText:
             guard case .text(let text)? = a.arg else { return Result(.unsupported) }
+            // Typing at the window: keystrokes to whatever has focus, e.g. after a pointer click into a
+            // pixel region (web content) that has no text field in the tree.
+            if node.kind == .window { return windowKeys(text, t) }
             if secure { return keystrokes(text, into: el, node: node, t, replace: false) }
             // Setting the selected text inserts at the caret (replacing any selection), like typing.
             return first([{ set(el, "AXSelectedText", text as CFString) },
@@ -128,6 +132,49 @@ public enum Router {
         default:
             return Result(.unsupported, "\(a.type)")
         }
+    }
+
+    /// Clicks at a point in the window (pixel mode, D138): for regions with no control in the tree. Same
+    /// rules as the other synthesized events (D72): window raised first, the point must be visible.
+    static func pointer(_ a: MLAction, _ t: Target) -> Result {
+        guard allowSynthesized else { return Result(.unsupported, "synthesized events are off") }
+        guard case .pointer(let p)? = a.arg else { return Result(.unsupported, "pointer needs a point") }
+        guard let f = Synth.windowBounds(t.windowID) else { return Result(.targetGone, "window not on screen") }
+        guard p.x >= 0, p.y >= 0, CGFloat(p.x) <= f.width, CGFloat(p.y) <= f.height else { return Result(.unsupported, "outside the window") }
+        let pt = CGPoint(x: f.minX + CGFloat(p.x), y: f.minY + CGFloat(p.y))
+        Synth.bringForward(window: t.window, pid: t.pid)
+        if case .failure(let e) = Synth.visible(pt, windowID: t.windowID) { return Result(.unsupported, "pointer: \(e)") }
+        do {
+            switch p.phase {
+            case .click: try Synth.click(at: pt, state: clicks.next(t.windowID, pt))
+            case .doubleClick: try Synth.click(at: pt, count: 2)
+            case .rightClick: try Synth.click(at: pt, right: true)
+            default: return Result(.unsupported, "pointer \(p.phase) isn't supported yet")
+            }
+        } catch { return Result(.error, "pointer: \(error)") }
+        return .ok
+    }
+
+    /// Clicks at the same spot in quick succession count up (2 = double click), as with a real mouse:
+    /// synthesized events don't get counted by the system.
+    final class ClickCounter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var last: (window: CGWindowID, at: CGPoint, time: Date, count: Int)?
+        func next(_ window: CGWindowID, _ p: CGPoint) -> Int {
+            lock.lock(); defer { lock.unlock() }
+            var n = 1
+            if let l = last, l.window == window, abs(l.at.x - p.x) <= 4, abs(l.at.y - p.y) <= 4, Date().timeIntervalSince(l.time) < 0.5 { n = l.count + 1 }
+            last = (window, p, Date(), n)
+            return n
+        }
+    }
+    static let clicks = ClickCounter()
+
+    static func windowKeys(_ text: String, _ t: Target) -> Result {
+        guard allowSynthesized else { return Result(.unsupported, "synthesized events are off") }
+        Synth.bringForward(window: t.window, pid: t.pid)
+        do { try Synth.keys(text) } catch { return Result(.error, "keys: \(error)") }
+        return .ok
     }
 
     /// The first step that works; otherwise the last answer. A gone element stops the chain.

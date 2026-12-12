@@ -6,7 +6,7 @@ Kotlin Multiplatform clients. Design: [docs/code-structure.md](../docs/code-stru
 | --- | --- |
 | `shared-core` | Pure Kotlin: protocol (Wire-generated from `../proto`), session, model, scene, input, platform interfaces |
 | `shared-ui` | Compose Multiplatform UI; exports the iOS framework `MACLandShared` |
-| `desktop-sim` | Desktop simulator (JVM): streamed windows as glass panels, mouse as head (hover = gaze, rest = dwell, click = clicker) |
+| `desktop-sim` | Desktop simulator (JVM): streamed windows as glass panels, mouse as head (hover = gaze, rest = dwell, click = clicker). In pixel mode a click where the tree has no control, and any right click, is a real click at that point on the Mac (the window comes to the front there); a quick second click opens; the wheel scrolls; after a click the keyboard types into the app |
 | `mock-host` | Fake host (JVM): replays ax-explorer dumps from `../fixtures/ax`, applies actions like the app would, ~30 Hz patches, plus a ticking Clock window |
 | `ios/` | Xcode app (created on a Mac; see its README) |
 | `android/` | v1.1 |

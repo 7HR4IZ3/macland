@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -38,6 +39,9 @@ import dev.macland.proto.v1.NodeFlag
 // Faithful mode (D43): a streamed Mac window drawn at its own frames, in the liquid glass style (D105).
 // The headset renders the same composables into panel textures (Phase 3–4).
 
+/** Height of the title above a panel: the simulator maps the pointer into the window below it. */
+val TitleRow = 28.dp
+
 object Glass {
     val Fill = Color(0x9418223F)
     val Rim = Color(0x33FFFFFF)
@@ -61,7 +65,7 @@ fun WindowPanel(
     overlay: @Composable () -> Unit = {},
 ) {
     Column(modifier) {
-        BasicText(title, style = TextStyle(color = Glass.Dim, fontSize = 13.sp, fontWeight = FontWeight.Medium), modifier = Modifier.padding(start = 14.dp, bottom = 8.dp))
+        BasicText(title, maxLines = 1, style = TextStyle(color = Glass.Dim, fontSize = 13.sp, fontWeight = FontWeight.Medium), modifier = Modifier.height(TitleRow).padding(start = 14.dp))
         Box(
             Modifier.size((root.w * scale).dp, (root.h * scale).dp)
                 .clip(RoundedCornerShape(28.dp))
@@ -181,7 +185,7 @@ fun PixelWindowPanel(
     overlay: @Composable () -> Unit = {},
 ) {
     Column(modifier) {
-        if (title != null) BasicText(title, style = TextStyle(color = Glass.Dim, fontSize = 13.sp, fontWeight = FontWeight.Medium), modifier = Modifier.padding(start = 14.dp, bottom = 8.dp))
+        BasicText(title ?: "", maxLines = 1, style = TextStyle(color = Glass.Dim, fontSize = 13.sp, fontWeight = FontWeight.Medium), modifier = Modifier.height(TitleRow).padding(start = 14.dp))
         val shape = RoundedCornerShape((cornerRadius * scale).dp)
         Box(Modifier.size((pointsW * scale).dp, (pointsH * scale).dp).clip(shape)) {
             // Medium = bilinear (+ mipmaps when shrunk): exactly the frame's pixels at 1:1. High is Skia's
