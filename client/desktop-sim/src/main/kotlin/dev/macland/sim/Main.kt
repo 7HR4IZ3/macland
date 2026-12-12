@@ -42,6 +42,8 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import dev.macland.core.session.PairingLink
 import dev.macland.ui.panel.PixelWindowPanel
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
 import kotlin.system.exitProcess
 import androidx.compose.ui.window.rememberWindowState
 import dev.macland.core.input.DwellEvent
@@ -180,6 +182,10 @@ fun SimApp(s: SimState, conn: Connection?) {
                             .onPointerEvent(PointerEventType.Exit) { gaze = null; pointer = null }
                             .onPointerEvent(PointerEventType.Press) { gaze?.let { g -> conn?.let { actOn(it, g.windowId, g.node, g.localX) }; dwell.reset(markFired = true) } }
                     val overlay: @Composable () -> Unit = {
+                            // D21/D123: the app isn't answering; its last picture stays, dimmed, with a short note.
+                            if (wid in s.notResponding) Box(Modifier.fillMaxSize().background(Color(0x8C000000)), contentAlignment = Alignment.Center) {
+                                BasicText("Not responding", style = TextStyle(color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium))
+                            }
                             pointer?.takeIf { it.first == wid }?.let { (_, pt) -> Reticle(progress, Modifier.offset((pt.x - 14).dp, (pt.y - 14).dp)) }
                     }
                     val gazeId = gaze?.takeIf { it.windowId == wid }?.node?.id

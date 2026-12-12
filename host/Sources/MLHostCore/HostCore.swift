@@ -55,6 +55,19 @@ public final class HostCore: ServerDelegate {
     var timers: [DispatchSourceTimer] = []
     public let blobs = BlobStore()
     let rateLimiter = RateLimiter()
+    /// D21: apps whose reads keep timing out.
+    var health: [pid_t: AppHealth] = [:]
+
+    /// An app goes stale after `limit` timed-out reads in a row: AX reads of its windows pause, backing
+    /// off from 5 s to 60 s, while their video carries on (D138), and viewers hear APP_NOT_RESPONDING.
+    /// The first clean read clears it.
+    final class AppHealth {
+        static let limit = 3
+        var badReads = 0
+        var stale = false
+        var until = Date.distantPast
+        var backoff: TimeInterval = 5
+    }
     /// Original frames of resized windows, on disk (D76).
     public let frames = WindowFrames(file: SupportFiles.directory.appendingPathComponent("frames.json"))
     var pixelsAllowed = false
@@ -233,6 +246,7 @@ public final class HostCore: ServerDelegate {
         note(sub, of: s, in: c)
         observers.watch(info.pid)
         if let snap = c.tracker.snapshot() { s.send(snapshot: snap) } else { read(windowID) }
+        tellIfStale(s, c)
         startPixels(c)
         updateVideo(c)
         applyBudget(c)
@@ -272,6 +286,7 @@ public final class HostCore: ServerDelegate {
             session(s, subscribe: sub); return
         }
         c.parked[token] = nil
+        tellIfStale(s, c)
         guard windows[windowID]?.excluded == false else { if c.idle { drop(windowID) }; return }
         if !c.subscribers.contains(where: { $0 === s }) { c.subscribers.append(s) }
         c.pixelsPerPoint[ObjectIdentifier(s)] = sub.pixelsPerPoint
@@ -338,6 +353,40 @@ public final class HostCore: ServerDelegate {
 
     public func sessionBudgetChanged(_ s: Session) {
         for c in captures.values where c.subscribers.contains(where: { $0 === s }) { applyBudget(c) }
+    }
+
+    // MARK: Stale apps (D21)
+
+    func noteRead(_ c: Capture, timedOut: Bool) {
+        let pid = c.info.pid
+        let h = health[pid] ?? AppHealth()
+        health[pid] = h
+        if !timedOut {
+            if h.stale { log("\(c.info.appName) is responding again"); tell(c.info, .ok) }
+            health[pid] = nil
+            return
+        }
+        h.badReads += 1
+        guard h.badReads >= AppHealth.limit else { return }
+        if !h.stale { log("\(c.info.appName) isn't responding: pausing its reads (video carries on)"); tell(c.info, .appNotResponding) }
+        h.stale = true
+        h.until = Date().addingTimeInterval(h.backoff)
+        h.backoff = min(60, h.backoff * 2)
+    }
+
+    /// A new or resumed viewer of a stale app's window hears about it.
+    func tellIfStale(_ s: Session, _ c: Capture) {
+        guard health[c.info.pid]?.stale == true else { return }
+        var st = MLHostState(); st.condition = .appNotResponding; st.windowID = c.info.windowID; st.bundleID = c.info.bundleID
+        s.send(control: .with { $0.hostState = st })
+    }
+
+    /// Tells the viewers of the app's windows about it.
+    func tell(_ info: MLWindowInfo, _ condition: MLHostCondition) {
+        for c in captures.values where c.info.pid == info.pid {
+            var st = MLHostState(); st.condition = condition; st.windowID = c.info.windowID; st.bundleID = info.bundleID
+            c.subscribers.forEach { $0.send(control: .with { $0.hostState = st }) }
+        }
     }
 
     // MARK: Resize budget (D38, D76, D127, D128)
@@ -485,6 +534,7 @@ public final class HostCore: ServerDelegate {
     /// `full: false` (notifications) only the nodes of the elements in `dirty` are re-read, if possible.
     func read(_ windowID: UInt32, full: Bool = true) {
         guard let c = captures[windowID] else { return }
+        if let h = health[c.info.pid], h.stale, Date() < h.until { return }   // D21: let it recover
         if full { c.needFull = true }
         guard !c.reading else { c.readAgain = true; return }
         c.reading = true
@@ -573,6 +623,9 @@ public final class HostCore: ServerDelegate {
             if options.verbose { log(String(format: "window %d: %@ read stopped for an action after %d elements", windowID, g.subtree ? "subtree" : "full", g.1.elements)) }
         } else if let (tree, stats, subtree) = got {
             c.lastMs = stats.ms
+            // Unhealthy: calls timed out, or the read failed at the window itself (a stopped app can answer
+            // with errors other than timeouts).
+            noteRead(c, timedOut: stats.timeouts > 0 || (stats.errors > 0 && stats.elements <= 1))
             // A read that hit timeouts is partial; publishing it would make nodes vanish and come back.
             // Keep the last good tree (if any) and try again (up to 3 times, then take what we got).
             // The first read too: a partial snapshot would show a window with pieces missing.

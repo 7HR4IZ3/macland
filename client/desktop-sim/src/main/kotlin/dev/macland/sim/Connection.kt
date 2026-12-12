@@ -35,6 +35,8 @@ data class SimState(
     val rollbackAt: Map<Int, Long> = emptyMap(),
     /** Pixel mode (D138): each window's latest decoded frame. */
     val pixels: Map<Int, WindowPixels> = emptyMap(),
+    /** Windows whose app isn't responding (D21): frozen and dimmed (D123). */
+    val notResponding: Set<Int> = emptySet(),
 )
 
 /** A decoded video frame: the window's real pixels and its size and corner radius in points. */
@@ -80,6 +82,14 @@ class Connection(private val host: String, private val port: Int, private val cr
                     if (pairing && session.welcome?.auth == AuthResult.AUTH_RESULT_PAIRED) { pairing = false; creds?.pairingDone() }
                 }
                 refresh()
+            }
+            override fun onHostState(state: dev.macland.proto.v1.HostState) {
+                val id = state.window_id.takeIf { it != 0 } ?: return
+                when (state.condition) {
+                    dev.macland.proto.v1.HostCondition.HOST_CONDITION_APP_NOT_RESPONDING -> update { copy(notResponding = notResponding + id) }
+                    dev.macland.proto.v1.HostCondition.HOST_CONDITION_OK -> update { copy(notResponding = notResponding - id) }
+                    else -> {}
+                }
             }
             override fun onRollback(seq: Int, windowId: Int, nodeId: Int) { state = state.copy(rollbackAt = state.rollbackAt + (windowId to now())) }
             override fun onVideoFrame(frame: VideoFrame) {

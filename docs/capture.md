@@ -32,7 +32,7 @@ window server ──► window list (summary level, every window)
 
 - **One serial queue per app.** AX calls are synchronous IPC into the target app; a frozen app stalls only its own queue.
 - **Live messaging timeout ≈ 250 ms per call** (*tune*). The explorer's 2 s default is for measurement only.
-- **Stale apps:** an app that keeps timing out is marked stale; its windows fall back to pixel mode until reads succeed again.
+- **Stale apps:** an app that keeps timing out is marked stale; its windows fall back to pixel mode until reads succeed again. *Phase 2:* three unhealthy reads in a row (any timeout, or a failure at the window itself) make the app stale. AX reads of its windows then pause, with the pause growing from 5 s to 60 s between probe reads. Video carries on (D138), and viewers get `HostState{APP_NOT_RESPONDING, window_id, bundle_id}`, also on subscribe and resume. The first healthy read clears it with `HOST_CONDITION_OK`. The desktop simulator freezes and dims the window with "Not responding" (D123). Checked by stopping Calculator with `kill -STOP` and resuming it.
 - **Priority:** focused window → gazed panel → other visible panels. A per-tick read budget stops one huge window from starving the rest.
 
 ## 3. Staying current (D22)
