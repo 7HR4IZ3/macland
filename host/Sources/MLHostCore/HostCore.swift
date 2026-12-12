@@ -27,8 +27,9 @@ import MLServer
 public struct HostOptions {
     public var port: UInt16 = 7420
     public var advertise = true
-    /// Only these apps' windows are listed (names or bundle IDs, lowercase); empty = all.
-    public var apps: Set<String> = []
+    /// Only these apps' windows are listed (names or bundle IDs, lowercase); nil = all. The menu bar
+    /// app's app picker changes it at run time (`setApps`).
+    public var apps: Set<String>?
     /// Never streamed (D27): listed as excluded placeholders.
     public var excluded: Set<String> = ["com.apple.keychainaccess", "com.1password.1password", "com.agilebits.onepassword7"]
     public var backgroundCheck: TimeInterval = 1.0
@@ -46,7 +47,9 @@ public struct HostOptions {
 public final class HostCore: ServerDelegate {
     public let queue = DispatchQueue(label: "dev.macland.host", qos: .userInitiated)
     public let server: Server
-    let options: HostOptions
+    var options: HostOptions
+    /// Apps with on-screen windows, listed or not: what the app picker offers.
+    var onScreenApps: [AppEntry] = []
     let appQueues = AppQueues()
     var observers: AppObservers!
     var windows: [UInt32: MLWindowInfo] = [:]
@@ -147,6 +150,8 @@ public final class HostCore: ServerDelegate {
 
     /// Makes or loads the host's TLS identity and paired-devices list (D35, D79).
     public init(options: HostOptions = HostOptions()) throws {
+        var options = options
+        options.apps = options.apps.map { Set($0.map { $0.lowercased() }) }
         self.options = options
         let name = Host.current().localizedName ?? "Mac"
         let identity = try HostIdentity.loadOrCreate(name: name)
@@ -195,13 +200,39 @@ public final class HostCore: ServerDelegate {
     // MARK: Window list (D20)
 
     func allowed(_ w: MLWindowInfo) -> Bool {
-        options.apps.isEmpty || options.apps.contains(w.appName.lowercased()) || options.apps.contains(w.bundleID.lowercased())
+        guard let apps = options.apps else { return true }
+        return apps.contains(w.appName.lowercased()) || apps.contains(w.bundleID.lowercased())
+    }
+
+    public struct AppEntry: Sendable, Hashable {
+        public var name: String
+        public var bundleID: String
+        public init(name: String, bundleID: String) { self.name = name; self.bundleID = bundleID }
+    }
+
+    /// Which apps are streamed (names or bundle IDs; nil = all). Windows of apps taken off the list leave
+    /// the viewers' window lists, and resized ones get their size back.
+    public func setApps(_ apps: Set<String>?) {
+        queue.async { [self] in
+            let new = apps.map { Set($0.map { $0.lowercased() }) }
+            guard new != options.apps else { return }
+            options.apps = new
+            log(new.map { "streaming \($0.count) app\($0.count == 1 ? "" : "s")" } ?? "streaming all apps")
+            refreshWindows()
+        }
     }
 
     func refreshWindows() {
         var fresh: [UInt32: MLWindowInfo] = [:]
         var freshOrder: [UInt32] = []
-        for var w in WindowServer.windows() where allowed(w) {
+        let all = WindowServer.windows()
+        var seen = Set<String>()
+        onScreenApps = all.compactMap { w in
+            let key = w.bundleID.isEmpty ? w.appName : w.bundleID
+            return seen.insert(key).inserted ? AppEntry(name: w.appName, bundleID: w.bundleID) : nil
+        }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        let stillOpen = Set(all.map(\.windowID))
+        for var w in all where allowed(w) {
             w.excluded = options.excluded.contains(w.bundleID.lowercased())
             if w.title.isEmpty, let old = windows[w.windowID] { w.title = old.title }   // keep the AX title
             fresh[w.windowID] = w
@@ -214,7 +245,10 @@ public final class HostCore: ServerDelegate {
         }
         windows = fresh
         order = freshOrder
-        for id in removed { captures.removeValue(forKey: id); frames.remove(id) }   // gone: nothing to restore
+        for id in removed {
+            if stillOpen.contains(id) { drop(id) }   // taken off the list: put its size back
+            else { captures.removeValue(forKey: id); frames.remove(id) }   // closed: nothing to restore
+        }
         if !removed.isEmpty || !changed.isEmpty {
             var d = MLWindowDelta()
             d.addedOrChanged = changed
@@ -389,6 +423,9 @@ public final class HostCore: ServerDelegate {
         public var apps: [String]
         public var pixelsAllowed: Bool
         public var excluded: [String]
+        /// Apps with on-screen windows, and the ones chosen for streaming (nil = all).
+        public var running: [AppEntry]
+        public var chosen: Set<String>?
         public var streaming: Bool { !paused && windows > 0 }
     }
 
@@ -400,7 +437,9 @@ public final class HostCore: ServerDelegate {
                    windows: captures.values.filter { !$0.subscribers.isEmpty }.count,
                    apps: Array(Set(captures.values.filter { !$0.subscribers.isEmpty }.map(\.info.appName))).sorted(),
                    pixelsAllowed: pixelsAllowed,
-                   excluded: options.excluded.sorted())
+                   excluded: options.excluded.sorted(),
+                   running: onScreenApps,
+                   chosen: options.apps)
         }
     }
 

@@ -10,6 +10,8 @@ struct MenuView: View {
             header
             if let p = model.pairing { pairing(p) }
             Divider()
+            apps
+            Divider()
             devices
             Divider()
             permissions
@@ -79,6 +81,58 @@ struct MenuView: View {
             Text(copied == title ? "Copied" : title).foregroundStyle(.tint)
         }
         .buttonStyle(.plain)
+    }
+
+    private var apps: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Apps to stream").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Picker("", selection: Binding(get: { model.streamAll }, set: { model.setStreamAll($0) })) {
+                    Text("All").tag(true)
+                    Text("Chosen").tag(false)
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 130)
+            }
+            if !model.streamAll {
+                let list = model.pickerApps
+                if list.isEmpty {
+                    Text("No apps with open windows").font(.caption).foregroundStyle(.secondary)
+                } else if list.count > 8 && !model.rendering {   // the menu check's renderer can't draw scroll views
+                    ScrollView { appRows(list) }.frame(height: 8 * 24)
+                } else {
+                    appRows(list)
+                }
+                if model.chosen.isEmpty { Text("Nothing streams until you tick an app").font(.caption).foregroundStyle(.orange) }
+            }
+        }
+    }
+
+    private func appRows(_ list: [HostCore.AppEntry]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(list, id: \.self) { a in appRow(a) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func appRow(_ a: HostCore.AppEntry) -> some View {
+        let excluded = model.isExcluded(a)
+        let on = !excluded && model.chosen[HostModel.key(a)] != nil
+        return Button { model.setChosen(a, !on) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: on ? "checkmark.square.fill" : "square")
+                    .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                if let i = model.icon(a) { Image(nsImage: i).resizable().frame(width: 16, height: 16) }
+                Text(a.name).lineLimit(1)
+                if excluded { Text("never streamed").font(.caption).foregroundStyle(.secondary) }
+                Spacer()
+            }
+            .frame(height: 20)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(excluded)
+        .opacity(excluded ? 0.5 : 1)
     }
 
     private var devices: some View {

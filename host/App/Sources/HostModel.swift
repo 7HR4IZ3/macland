@@ -14,6 +14,10 @@ final class HostModel: ObservableObject {
     @Published var accessibility = AXIsProcessTrusted()
     @Published var pairing: (link: String, qr: NSImage, until: Date)?
     @Published var now = Date()
+    /// Which apps stream (saved): all of them, or only the chosen ones (bundle ID or name → name).
+    @Published var streamAll = { UserDefaults.standard.register(defaults: ["streamAll": true]); return UserDefaults.standard.bool(forKey: "streamAll") }()
+    @Published var chosen = UserDefaults.standard.dictionary(forKey: "chosenApps") as? [String: String] ?? [:]
+    private var icons: [String: NSImage] = [:]
     private var timer: Timer?
 
     func start() {
@@ -31,6 +35,7 @@ final class HostModel: ObservableObject {
         do {
             var o = HostOptions()
             if let p = ProcessInfo.processInfo.environment["MACLAND_PORT"].flatMap(UInt16.init) { o.port = p }   // testing beside another host
+            o.apps = appFilter
             let h = try HostCore(options: o)
             try h.start()
             host = h
@@ -52,9 +57,12 @@ final class HostModel: ObservableObject {
     /// Checking the menu without clicking the menu bar: `MACLAND_RENDER_MENU=/path.png` writes it once,
     /// three seconds after launch.
     private var rendered = false
+    private(set) var rendering = false
     private func renderMenuIfAsked() {
         guard !rendered, let path = ProcessInfo.processInfo.environment["MACLAND_RENDER_MENU"], let s = status, s.connected.count > 0 || now.timeIntervalSince(started) > 8 else { return }
         rendered = true
+        rendering = true
+        defer { rendering = false }
         let r = ImageRenderer(content: MenuView().environmentObject(self).background(Color(nsColor: .windowBackgroundColor)))
         r.scale = 2
         if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
@@ -88,6 +96,46 @@ final class HostModel: ObservableObject {
         let link = host.openPairing()
         guard let qr = Self.qr(link) else { return }
         pairing = (link, qr, Date().addingTimeInterval(120))
+    }
+
+    // MARK: Apps
+
+    static func key(_ a: HostCore.AppEntry) -> String { a.bundleID.isEmpty ? a.name : a.bundleID }
+    private var appFilter: Set<String>? { streamAll ? nil : Set(chosen.keys) }
+
+    /// Apps with windows open, plus chosen ones that aren't running, so they can be unticked.
+    var pickerApps: [HostCore.AppEntry] {
+        var list = status?.running ?? []
+        let open = Set(list.map(Self.key))
+        for (k, name) in chosen where !open.contains(k) { list.append(.init(name: name, bundleID: k == name ? "" : k)) }
+        return list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    func isExcluded(_ a: HostCore.AppEntry) -> Bool { status?.excluded.contains(a.bundleID.lowercased()) ?? false }
+
+    func setStreamAll(_ all: Bool) {
+        streamAll = all
+        saveApps()
+    }
+
+    func setChosen(_ a: HostCore.AppEntry, _ on: Bool) {
+        chosen[Self.key(a)] = on ? a.name : nil
+        saveApps()
+    }
+
+    private func saveApps() {
+        UserDefaults.standard.set(streamAll, forKey: "streamAll")
+        UserDefaults.standard.set(chosen, forKey: "chosenApps")
+        host?.setApps(appFilter)
+    }
+
+    func icon(_ a: HostCore.AppEntry) -> NSImage? {
+        let k = Self.key(a)
+        if let i = icons[k] { return i }
+        guard !a.bundleID.isEmpty, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: a.bundleID) else { return nil }
+        let i = NSWorkspace.shared.icon(forFile: url.path)
+        icons[k] = i
+        return i
     }
 
     func remove(_ deviceID: String) {

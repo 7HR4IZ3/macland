@@ -146,7 +146,7 @@ case "serve":
     let host: HostCore
     do { host = try HostCore(options: o) } catch { eprint("can't set up the host's certificate: \(error)"); exit(1) }
     do { try host.start() } catch { eprint("can't listen on port \(o.port): \(error)"); exit(1) }
-    print("MACLand host · protocol \(MLHostCoreInfo.protocolVersion) · port \(o.port) · TLS\(o.apps.isEmpty ? "" : " · apps: " + o.apps.sorted().joined(separator: ", "))")
+    print("MACLand host · protocol \(MLHostCoreInfo.protocolVersion) · port \(o.port) · TLS\(o.apps.map { " · apps: " + $0.sorted().joined(separator: ", ") } ?? "")")
     print("windows: \(host.queue.sync { host.windows(forListing: ()) })")
     if args.contains("--pair") {
         // Pairing (D79): scan the QR with the phone, or pass the link to desktop-sim / probe --pair.
