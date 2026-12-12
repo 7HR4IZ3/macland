@@ -66,7 +66,7 @@ Notes:
 - **Pings** carry the client's latest revision per window (D30).
 - **Pairing and device auth (D79, P19):** `Hello.pair` (secret, device public key, device name) on the first connection; afterwards `Hello.auth_time_ms` + `Hello.auth_signature`. `Welcome.auth` (`AuthResult`) answers `OK`, `PAIRED`, `UNPAIRED`, `BAD_SECRET` or `BAD_SIGNATURE`. Details in [cross-cutting.md](cross-cutting.md#pairing-d79).
 - **Pixel mode (D138, P21):** a client lists the codecs it decodes in `Hello.video_codecs` (with `CAPABILITY_VIDEO`); the host picks the first it supports (PNG tiles, H.264, JPEG). `Subscribe.video` asks for a window's pixels, and `Subscribe.max_fps` caps the frame rate. Frames have a per-window `seq`; a client that misses one sends `KeyframeRequest`. PNG tiles keep the window's alpha (so its rounded corners) and the display's colour profile; for H.264 and JPEG the client clips to `corner_radius`.
-- **Planned for Phase 2: the panel budget.** The host resizes windows to the client's budget (D38/D127), which changes with Settings → Text size (D134). `Hello` gains the budget in points, and a control-lane message updates it during a session so windows reflow without reconnecting. It's added as new fields, so it's a minor version change (D96).
+- **Panel budget (D38, D134, P22):** `PanelBudget {width_pt, height_pt}` in `Hello.panel_budget` is the default for every full-detail window; `ControlLane.panel_budget` updates it during a session (Settings → Text size), so windows reflow without reconnecting; `Subscribe.budget` overrides it for one window (a panel resized in the headset). Width 0 = don't resize; height 0 = keep the window's height. Added as new fields, a minor change (D96).
 
 ## Versioning (D96)
 

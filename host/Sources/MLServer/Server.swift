@@ -23,6 +23,8 @@ public protocol ServerDelegate: AnyObject {
     /// The delegate must answer with `s.ack(...)` (D74: immediately after performing).
     func session(_ s: Session, action: MLAction)
     func sessionClosed(_ s: Session)
+    /// The session's panel budget changed (D134); `s.budget` has the new one.
+    func sessionBudgetChanged(_ s: Session)
 }
 
 public final class Server {
@@ -101,6 +103,8 @@ public final class Session {
     /// Said goodbye or wasn't accepted: nothing to resume.
     private var final = false
     public private(set) var hello: MLHello?
+    /// The panel budget for this session's full-detail windows (D38, D134); nil = don't resize.
+    public private(set) var budget: MLPanelBudget?
     public var remote: String { "\(connection.endpoint)" }
 
     private let out = LaneScheduler()
@@ -228,6 +232,7 @@ public final class Session {
                 parked = server.resume.take(token: h.resumeToken, deviceID: h.deviceID)
             }
             hello = h
+            budget = h.hasPanelBudget && h.panelBudget.widthPt > 0 ? h.panelBudget : nil
             resumeToken = ResumeStore.newToken()
             w.resumeToken = resumeToken
             w.hostVersion = "0.1"
@@ -276,6 +281,10 @@ public final class Session {
             pump()
         case .blobCancel(let r)?:
             for hash in r.hashes { if let id = blobsInFlight.removeValue(forKey: hash) { _ = out.cancel(.blob, messageID: id) } }
+        case .panelBudget(let b)?:
+            guard hello != nil else { return }
+            budget = b.widthPt > 0 ? b : nil
+            server.delegate?.sessionBudgetChanged(self)
         case .keyframeRequest(let k)?:
             if subscriptions[k.windowID]?.video == true { server.delegate?.session(self, keyframe: k.windowID) }
         case .goodbye?:

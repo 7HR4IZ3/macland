@@ -91,6 +91,14 @@ The ack goes out as soon as the AX call returns (D32); the visible outcome follo
 - **Safety:** 20 actions/s per app with a burst of 20 (token bucket; `rate_limited`); actions on excluded apps get `excluded`; a press, open or confirm on a control whose label starts with a destructive word ("Delete…", "Move to Trash", "Don't Save", …) gets `needs_confirm` unless the action has `confirmed`.
 - **Checked** on Calculator with `ML_FORCE_SYNTH=1`, which skips the AX steps of presses: 7 × 6 = 42 by synthesized clicks alone, about 70 ms per click, with Calculator starting in the background.
 
+### Resize budget (2026-12-11)
+
+- `host/Sources/MLRouter/Resize.swift` and HostCore's "Resize budget" section. A window is resized when it has a full-detail viewer with a budget; with several viewers the widest budget wins, so nobody gets less than they asked for.
+- Before the first resize the original frame goes to `~/Library/Application Support/MACLand/frames.json` (0600; window ID, pid, bundle ID and frame, no titles). The host asks for the budget (with a 2 s timeout) and records what the window reports (D127).
+- Restoring: when the last viewer leaves (a parked session keeps the size until it expires, so a resume doesn't reflow twice), on SIGINT/SIGTERM, and at the next start for frames left by a crash, if the window is still open in the same process. A window whose size changed on the Mac since our resize is left as it is.
+- Opt-out (D128): `HostOptions.keepSize` (Slack built in), `serve --keep-size APP,…`; `serve --no-resize` turns it off.
+- Checked on a Finder window: `desktop-sim --budget 600x400` → 600×400, SIGTERM → back to 920×436; `--budget 640x0` then `kill -9` → the next start restored it.
+
 ## 9. Later (D78)
 
 - **Drag between apps:** needs both windows visible and unobstructed on the real screen, so it waits for a strategy (temporary window arrangement or a virtual display).

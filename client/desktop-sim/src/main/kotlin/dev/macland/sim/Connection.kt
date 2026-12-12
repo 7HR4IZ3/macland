@@ -44,11 +44,13 @@ class WindowPixels(val image: ImageBitmap, val pointsW: Float, val pointsH: Floa
  * JVM transport for the shared ClientSession: a socket, a reader thread, a 20 Hz tick, and a reconnect loop.
  * All session access is under one lock (the shared logic itself is single-threaded, D100).
  */
-class Connection(private val host: String, private val port: Int, private val creds: Credentials?, pixels: Boolean = true, private val publish: (SimState) -> Unit) {
+class Connection(private val host: String, private val port: Int, private val creds: Credentials?, pixels: Boolean = true,
+                 budget: dev.macland.proto.v1.PanelBudget? = null, onlyWindow: Int? = null, private val publish: (SimState) -> Unit) {
     private val lock = Object()
     /** One session for the whole run: a reconnect resumes it (D33). */
     private val session = ClientSession(ClientConfig(deviceId = creds?.deviceId ?: "desktop-sim", wallClockMs = { System.currentTimeMillis() },
-        videoCodecs = if (pixels) listOf(VideoCodec.VIDEO_CODEC_PNG_TILES, VideoCodec.VIDEO_CODEC_JPEG) else emptyList()))
+        videoCodecs = if (pixels) listOf(VideoCodec.VIDEO_CODEC_PNG_TILES, VideoCodec.VIDEO_CODEC_JPEG) else emptyList(), panelBudget = budget,
+        subscribeFilter = { onlyWindow == null || it == onlyWindow }))
     /**
      * Decoding off the network thread. Tile frames build on each other, so each window's frames are applied in
      * order (a keyframe makes the ones before it moot); a JPEG frame replaces any older one still waiting.

@@ -139,6 +139,10 @@ case "serve":
     o.advertise = !args.contains("--no-bonjour")
     o.verbose = args.contains("--verbose")
     o.pixels = !args.contains("--no-pixels")
+    o.resize = !args.contains("--no-resize")
+    if let i = args.firstIndex(of: "--keep-size"), i + 1 < args.count {
+        o.keepSize.formUnion(args[i + 1].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() })
+    }
     let host: HostCore
     do { host = try HostCore(options: o) } catch { eprint("can't set up the host's certificate: \(error)"); exit(1) }
     do { try host.start() } catch { eprint("can't listen on port \(o.port): \(error)"); exit(1) }
@@ -152,6 +156,15 @@ case "serve":
         print("pairing link: \(link)")
     } else if host.queue.sync(execute: { host.server.auth.devices.isEmpty }) {
         print("No paired devices yet: run with --pair to pair one.")
+    }
+    // Quitting gives resized windows their own size back (D76); a crash leaves frames.json for next time.
+    var signalSources: [DispatchSourceSignal] = []
+    for sig in [SIGINT, SIGTERM] {
+        signal(sig, SIG_IGN)
+        let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+        src.setEventHandler { host.shutdown(); exit(0) }
+        src.resume()
+        signalSources.append(src)
     }
     dispatchMain()
 case "devices":

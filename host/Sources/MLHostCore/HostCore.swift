@@ -36,6 +36,10 @@ public struct HostOptions {
     /// Screen Recording; without it windows still stream, with default colours and no icons.
     public var pixels = true
     public var verbose = false
+    /// Resize full-detail windows to the client's panel budget (D38, D76).
+    public var resize = true
+    /// Apps that keep their size (D128): they don't reflow well. Names or bundle IDs, lowercase.
+    public var keepSize: Set<String> = ["com.tinyspeck.slackmacgap"]
     public init() {}
 }
 
@@ -51,6 +55,8 @@ public final class HostCore: ServerDelegate {
     var timers: [DispatchSourceTimer] = []
     public let blobs = BlobStore()
     let rateLimiter = RateLimiter()
+    /// Original frames of resized windows, on disk (D76).
+    public let frames = WindowFrames(file: SupportFiles.directory.appendingPathComponent("frames.json"))
     var pixelsAllowed = false
 
     /// One subscribed window.
@@ -88,6 +94,13 @@ public final class HostCore: ServerDelegate {
         /// On the host queue: frames and bytes since the last log line.
         var videoStats = (frames: 0, bytes: 0, keys: 0, since: Date())
         var idle: Bool { subscribers.isEmpty && parked.isEmpty }
+        /// Resize budget (D38, D76): each subscriber's detail and its window-specific budget, the size
+        /// we want (nil = the window's own), and the one the app queue last applied.
+        var detail: [ObjectIdentifier: MLDetail] = [:]
+        var windowBudget: [ObjectIdentifier: MLPanelBudget] = [:]
+        var wantSize: CGSize?
+        var doneSize: CGSize?
+        var resizeBusy = false
 
         /// Sends a patch to the subscribers and keeps it for resumes.
         func publish(_ p: MLPatch) {
@@ -149,7 +162,7 @@ public final class HostCore: ServerDelegate {
             if !pixelsAllowed { log("Screen Recording is off: windows stream without sampled colours and icons (System Settings → Privacy & Security → Screen Recording)") }
         }
         try server.start(port: options.port, advertise: options.advertise)
-        queue.sync { refreshWindows() }
+        queue.sync { restoreLeftovers(); refreshWindows() }
         every(1.0) { [weak self] in self?.refreshWindows(); self?.expireParked() }
         every(options.backgroundCheck) { [weak self] in self?.backgroundCheck() }
     }
@@ -186,7 +199,7 @@ public final class HostCore: ServerDelegate {
         }
         windows = fresh
         order = freshOrder
-        for id in removed { captures.removeValue(forKey: id) }
+        for id in removed { captures.removeValue(forKey: id); frames.remove(id) }   // gone: nothing to restore
         if !removed.isEmpty || !changed.isEmpty {
             var d = MLWindowDelta()
             d.addedOrChanged = changed
@@ -205,9 +218,10 @@ public final class HostCore: ServerDelegate {
     public func session(_ s: Session, subscribe sub: MLSubscribe) {
         let windowID = sub.windowID
         if sub.detail == .off {
-            captures[windowID]?.subscribers.removeAll { $0 === s }
-            captures[windowID]?.pixelsPerPoint[ObjectIdentifier(s)] = nil
-            if captures[windowID]?.idle == true { captures[windowID] = nil } else if let c = captures[windowID] { updateVideo(c) }
+            guard let c = captures[windowID] else { return }
+            c.subscribers.removeAll { $0 === s }
+            forget(s, in: c)
+            if c.idle { drop(windowID) } else { updateVideo(c); applyBudget(c) }
             return
         }
         guard let info = windows[windowID], !info.excluded else { return }
@@ -216,10 +230,12 @@ public final class HostCore: ServerDelegate {
         captures[windowID] = c
         if !c.subscribers.contains(where: { $0 === s }) { c.subscribers.append(s) }
         c.pixelsPerPoint[ObjectIdentifier(s)] = sub.pixelsPerPoint
+        note(sub, of: s, in: c)
         observers.watch(info.pid)
         if let snap = c.tracker.snapshot() { s.send(snapshot: snap) } else { read(windowID) }
         startPixels(c)
         updateVideo(c)
+        applyBudget(c)
         if sub.video { session(s, keyframe: windowID) }
     }
 
@@ -242,9 +258,10 @@ public final class HostCore: ServerDelegate {
         let until = Date().addingTimeInterval(ResumeStore.lifetime)
         for (id, c) in captures where c.subscribers.contains(where: { $0 === s }) {
             c.subscribers.removeAll { $0 === s }
-            c.pixelsPerPoint[ObjectIdentifier(s)] = nil
+            forget(s, in: c)
+            // A parked session keeps the window's size until it expires (D33), so a resume doesn't reflow it twice.
             if let token = s.parkedAs { c.parked[token] = until }
-            if c.idle { captures[id] = nil } else { updateVideo(c) }
+            if c.idle { drop(id) } else { updateVideo(c); if c.parked.isEmpty { applyBudget(c) } }
         }
     }
 
@@ -255,9 +272,10 @@ public final class HostCore: ServerDelegate {
             session(s, subscribe: sub); return
         }
         c.parked[token] = nil
-        guard windows[windowID]?.excluded == false else { if c.idle { captures[windowID] = nil }; return }
+        guard windows[windowID]?.excluded == false else { if c.idle { drop(windowID) }; return }
         if !c.subscribers.contains(where: { $0 === s }) { c.subscribers.append(s) }
         c.pixelsPerPoint[ObjectIdentifier(s)] = sub.pixelsPerPoint
+        note(sub, of: s, in: c)
         if let rev = clientRev, let patches = c.recent.patches(from: rev, to: c.tracker.rev) {
             patches.forEach { s.send(patch: $0) }
             if options.verbose { log("window \(windowID): resumed at rev \(rev), \(patches.count) patches replayed") }
@@ -269,6 +287,7 @@ public final class HostCore: ServerDelegate {
         }
         startPixels(c)
         updateVideo(c)
+        applyBudget(c)
         if sub.video { session(s, keyframe: windowID) }
     }
 
@@ -277,7 +296,7 @@ public final class HostCore: ServerDelegate {
         server.resume.expire(now: now)
         for (id, c) in captures where !c.parked.isEmpty {
             c.parked = c.parked.filter { $0.value > now }
-            if c.idle { captures[id] = nil }
+            if c.idle { drop(id) } else if c.parked.isEmpty { applyBudget(c) }
         }
     }
 
@@ -315,6 +334,128 @@ public final class HostCore: ServerDelegate {
                 self.queue.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.flushAcks(a.windowID, seq: a.seq) }
             }
         }
+    }
+
+    public func sessionBudgetChanged(_ s: Session) {
+        for c in captures.values where c.subscribers.contains(where: { $0 === s }) { applyBudget(c) }
+    }
+
+    // MARK: Resize budget (D38, D76, D127, D128)
+
+    func note(_ sub: MLSubscribe, of s: Session, in c: Capture) {
+        let k = ObjectIdentifier(s)
+        c.detail[k] = sub.detail
+        c.windowBudget[k] = sub.hasBudget && sub.budget.widthPt > 0 ? sub.budget : nil
+    }
+
+    func forget(_ s: Session, in c: Capture) {
+        let k = ObjectIdentifier(s)
+        c.pixelsPerPoint[k] = nil; c.detail[k] = nil; c.windowBudget[k] = nil
+    }
+
+    /// The size full-detail viewers want: the widest budget among them (nobody gets less than they asked
+    /// for); nil = leave the window as it is.
+    func wantedSize(_ c: Capture) -> CGSize? {
+        guard options.resize, !options.keepSize.contains(c.info.bundleID.lowercased()), !options.keepSize.contains(c.info.appName.lowercased()) else { return nil }
+        var w: UInt32 = 0, h: UInt32 = 0
+        for s in c.subscribers where c.detail[ObjectIdentifier(s)] == .full {
+            guard let b = c.windowBudget[ObjectIdentifier(s)] ?? s.budget else { continue }
+            w = max(w, b.widthPt); h = max(h, b.heightPt)
+        }
+        return w > 0 ? CGSize(width: Int(w), height: Int(h)) : nil
+    }
+
+    /// Resizes the window to what its viewers want, or puts it back, on the app's queue.
+    func applyBudget(_ c: Capture) {
+        c.wantSize = wantedSize(c)
+        guard c.wantSize != c.doneSize, !c.resizeBusy, let element = c.element else { return }
+        let want = c.wantSize
+        let id = c.info.windowID, pid = c.info.pid, bundle = c.info.bundleID, app = c.info.appName
+        let frames = self.frames
+        c.resizeBusy = true
+        appQueues.queue(pid).async { [weak self] in
+            var note = ""
+            if let want {
+                if frames[id] == nil {
+                    if let f = Resizer.frame(element), Resizer.resizable(element) {
+                        frames.saveOriginal(id, .init(pid: pid, bundleID: bundle, original: f))
+                    } else { note = "can't be resized" }
+                }
+                if let saved = frames[id] {
+                    let target = Resizer.target(budget: want, current: saved.original.size)
+                    if let got = Resizer.resize(element, to: target) {
+                        frames.setApplied(id, got.size)
+                        note = String(format: "resized to %.0f×%.0f pt (asked %.0f×%.0f)", got.width, got.height, target.width, target.height)
+                    }
+                }
+            } else if let saved = frames.remove(id) {
+                note = Resizer.restore(element, saved) ? "size restored" : "resized on the Mac meanwhile: left as it is"
+            }
+            self?.queue.async {
+                guard let self else { return }
+                if !note.isEmpty { self.log("window \(id) (\(app)): \(note)") }
+                guard let c = self.captures[id] else { return }
+                c.resizeBusy = false
+                c.doneSize = want
+                if c.wantSize != c.doneSize { self.applyBudget(c) }
+                // The app reflows: read once it settles (S5: 0.25–0.9 s native, longer for web views).
+                for d in [0.3, 1.0] { self.queue.asyncAfter(deadline: .now() + d) { [weak self] in self?.read(id) } }
+            }
+        }
+    }
+
+    /// Stops capturing a window and gives it back its own size.
+    func drop(_ id: UInt32) {
+        guard let c = captures.removeValue(forKey: id) else { return }
+        guard let saved = frames.remove(id) else { return }
+        let element = c.element ?? WindowServer.axWindow(pid: c.info.pid, windowID: id, bounds: bounds(c.info))
+        guard let element else { return }
+        let app = c.info.appName
+        appQueues.queue(c.info.pid).async { [weak self] in
+            let ok = Resizer.restore(element, saved)
+            self?.queue.async { self?.log("window \(id) (\(app)): \(ok ? "size restored" : "resized on the Mac meanwhile: left as it is")") }
+        }
+    }
+
+    func bounds(_ info: MLWindowInfo) -> CGRect {
+        CGRect(x: Int(info.bounds.x), y: Int(info.bounds.y), width: Int(info.bounds.w), height: Int(info.bounds.h))
+    }
+
+    /// Frames left on disk by a host that didn't get to restore them (a crash): put back the ones whose
+    /// window is still open in the same app.
+    func restoreLeftovers() {
+        let left = frames.all
+        guard !left.isEmpty else { return }
+        let open = Dictionary(WindowServer.windows().map { ($0.windowID, $0) }, uniquingKeysWith: { a, _ in a })
+        for (id, saved) in left {
+            frames.remove(id)
+            guard let info = open[id], info.pid == saved.pid,
+                  let element = WindowServer.axWindow(pid: info.pid, windowID: id, bounds: bounds(info)) else { continue }
+            appQueues.queue(info.pid).async { [weak self] in
+                let ok = Resizer.restore(element, saved)
+                self?.queue.async { self?.log("window \(id) (\(info.appName)): \(ok ? "size restored after a crash" : "left as it is")") }
+            }
+        }
+    }
+
+    /// Before quitting: every resized window gets its size back (waits up to `timeout`).
+    public func shutdown(timeout: TimeInterval = 3) {
+        let group = DispatchGroup()
+        let work: [(pid_t, AXUIElement, WindowFrames.Entry, UInt32)] = queue.sync {
+            captures.values.compactMap { c in
+                guard let saved = frames[c.info.windowID], let e = c.element else { return nil }
+                return (c.info.pid, e, saved, c.info.windowID)
+            }
+        }
+        for (pid, element, saved, id) in work {
+            group.enter()
+            appQueues.queue(pid).async { [frames] in
+                _ = Resizer.restore(element, saved)
+                frames.remove(id)
+                group.leave()
+            }
+        }
+        _ = group.wait(timeout: .now() + timeout)
     }
 
     // MARK: Reads
@@ -417,6 +558,7 @@ public final class HostCore: ServerDelegate {
         guard let c = captures[windowID] else { return }
         c.reading = false
         c.element = element
+        if element != nil, c.wantSize != c.doneSize { applyBudget(c) }
         var got: (CNode, ReadStats, subtree: Bool)?
         switch result {
         case .full(let t, let s): got = (t, s, false); c.lastRead = Date()

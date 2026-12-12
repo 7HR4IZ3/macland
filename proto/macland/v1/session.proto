@@ -53,6 +53,7 @@ message Hello {                    // phone → Mac
   bytes auth_signature = 12;       // ECDSA P-256 / SHA-256 (DER) over DeviceAuth.message()
 
   repeated VideoCodec video_codecs = 13;  // decodable, preferred first (D138)
+  PanelBudget panel_budget = 14;   // default for every full-detail window; ControlLane.panel_budget updates it (D134)
 }
 
 // First connection after scanning the pairing QR (D79). Sent over TLS with the host certificate

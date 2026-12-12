@@ -18,6 +18,7 @@ Kotlin Multiplatform clients. Design: [docs/code-structure.md](../docs/code-stru
 ./gradlew :desktop-sim:run --args="--pair 'LINK'" # pair with a Mac (`macland-host serve --pair` prints LINK); --mock forces the mock host
 ./gradlew :desktop-sim:run --args="--drop-at 4000:3000 --screenshot sim.png"   # drop at 4 s for 3 s: checks resume (D33)
 ./gradlew :desktop-sim:run --args="--screenshot sim.png --dwell-at 300,299"   # headless frame + scripted dwell
+./gradlew :desktop-sim:run --args="--budget 600x400 --window ID"   # resize that Mac window to a 600×400 pt panel budget (D38); 600x0 keeps its height
 ./gradlew :desktop-sim:run --args="--rebuild"     # the native rebuild (D137) instead of pixel mode (D138)
 ./gradlew :desktop-sim:run --args="--compare real.png --window ID --screenshot diff.png"   # pixel mode vs `screencapture -o -l ID real.png`
 ./gradlew :desktop-sim:run --args="--dump-tree"   # print the AX tree the simulator received

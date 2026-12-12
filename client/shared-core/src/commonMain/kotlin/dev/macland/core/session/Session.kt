@@ -14,6 +14,7 @@ import dev.macland.core.protocol.sendControl
 import dev.macland.proto.v1.AckStatus
 import dev.macland.proto.v1.AuthResult
 import dev.macland.proto.v1.KeyframeRequest
+import dev.macland.proto.v1.PanelBudget
 import dev.macland.proto.v1.VideoCodec
 import dev.macland.proto.v1.VideoFrame
 import dev.macland.proto.v1.SessionStart
@@ -49,6 +50,8 @@ class ClientConfig(
     val locale: String = "en",
     /** Subscribe every visible window at full detail as soon as it's listed (the window manager will refine this). */
     val autoSubscribe: Boolean = true,
+    /** Which listed windows [autoSubscribe] takes (tools look at one window). */
+    val subscribeFilter: (Int) -> Boolean = { true },
     /** Pairing or signed device auth (D79); null only for the mock host, which doesn't check. */
     val auth: ClientAuth? = null,
     /** Wall clock (Unix ms) for the signed auth time; the session's own clock may be monotonic. */
@@ -60,6 +63,11 @@ class ClientConfig(
     val videoCodecs: List<VideoCodec> = emptyList(),
     /** Video frame rate cap; 0 = host default (30). */
     val videoFps: Int = 0,
+    /**
+     * Panel budget in Mac points (D38, D134): the host resizes full-detail windows to it so apps reflow.
+     * Width 0 = leave windows at their own size; height 0 = keep each window's height.
+     */
+    val panelBudget: PanelBudget? = null,
 )
 
 interface SessionListener {
@@ -130,6 +138,7 @@ class ClientSession(
             capabilities = listOf(Capability.CAPABILITY_STYLES, Capability.CAPABILITY_TEXT_EDITS) +
                 if (config.videoCodecs.isNotEmpty()) listOf(Capability.CAPABILITY_VIDEO) else emptyList(),
             video_codecs = config.videoCodecs,
+            panel_budget = panelBudget,
             max_texture_size = 4096,
             pixels_per_degree = config.pixelsPerDegree,
             locale = config.locale,
@@ -297,7 +306,7 @@ class ClientSession(
     private fun addWindow(w: WindowInfo) {
         val isNew = !windows.containsKey(w.window_id)
         windows[w.window_id] = w
-        if (isNew && config.autoSubscribe && !w.minimized && !w.excluded) subscribe(w.window_id, Detail.DETAIL_FULL)
+        if (isNew && config.autoSubscribe && config.subscribeFilter(w.window_id) && !w.minimized && !w.excluded) subscribe(w.window_id, Detail.DETAIL_FULL)
     }
 
     fun subscribe(windowId: Int, detail: Detail) {
@@ -306,6 +315,14 @@ class ClientSession(
     }
 
     /** The decoder lost its place (or started late): the next frame for the window will be a keyframe. */
+    private var panelBudget: PanelBudget? = config.panelBudget
+
+    /** The panel budget changed (Settings → Text size, D134): windows resize and reflow without reconnecting. */
+    fun setPanelBudget(budget: PanelBudget?) {
+        panelBudget = budget   // a reconnect's Hello carries it too
+        outgoing.sendControl(ControlLane(panel_budget = budget ?: PanelBudget()))
+    }
+
     fun requestKeyframe(windowId: Int) {
         outgoing.sendControl(ControlLane(keyframe_request = KeyframeRequest(window_id = windowId)))
     }

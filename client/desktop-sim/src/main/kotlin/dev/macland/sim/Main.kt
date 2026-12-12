@@ -71,16 +71,16 @@ import kotlin.math.sin
  */
 fun main(args: Array<String>) {
     var host: String? = null; var port = 7420; var shot: String? = null; var dwellAt: Offset? = null
-    var pair: String? = null; var mock = false; var dropAt: Long? = null; var dropFor = 0L; var dumpTree = false; var rebuild = false; var compare: String? = null; var onlyWindow: Int? = null
+    var pair: String? = null; var mock = false; var dropAt: Long? = null; var dropFor = 0L; var dumpTree = false; var rebuild = false; var compare: String? = null; var onlyWindow: Int? = null; var budget: dev.macland.proto.v1.PanelBudget? = null
     var i = 0
-    while (i < args.size) { when (args[i]) { "--pair" -> pair = args[++i]; "--mock" -> mock = true; "--drop-at" -> args[++i].split(":").let { dropAt = it[0].toLong(); dropFor = it.getOrNull(1)?.toLong() ?: 0 }; "--host" -> host = args[++i]; "--port" -> port = args[++i].toInt(); "--screenshot" -> shot = args[++i]; "--dump-tree" -> dumpTree = true; "--rebuild" -> rebuild = true; "--compare" -> compare = args[++i]; "--window" -> onlyWindow = args[++i].toInt(); "--dwell-at" -> dwellAt = args[++i].split(",").let { Offset(it[0].toFloat(), it[1].toFloat()) } }; i++ }
+    while (i < args.size) { when (args[i]) { "--pair" -> pair = args[++i]; "--mock" -> mock = true; "--drop-at" -> args[++i].split(":").let { dropAt = it[0].toLong(); dropFor = it.getOrNull(1)?.toLong() ?: 0 }; "--host" -> host = args[++i]; "--port" -> port = args[++i].toInt(); "--screenshot" -> shot = args[++i]; "--dump-tree" -> dumpTree = true; "--rebuild" -> rebuild = true; "--compare" -> compare = args[++i]; "--window" -> onlyWindow = args[++i].toInt(); "--budget" -> args[++i].split("x").let { budget = dev.macland.proto.v1.PanelBudget(width_pt = it[0].toInt(), height_pt = it.getOrNull(1)?.toInt() ?: 0) }; "--dwell-at" -> dwellAt = args[++i].split(",").let { Offset(it[0].toFloat(), it[1].toFloat()) } }; i++ }
     var latest by mutableStateOf(SimState())
     val creds = if (mock) null else Credentials()
     if (pair != null) {
         val link = PairingLink.parse(pair) ?: run { System.err.println("not a MACLand pairing link"); exitProcess(2) }
         creds!!.startPairing(link, host)
     }
-    val conn = Connection(host ?: "127.0.0.1", port, creds?.takeIf { it.target != null }, pixels = !rebuild) { latest = it }
+    val conn = Connection(host ?: "127.0.0.1", port, creds?.takeIf { it.target != null }, pixels = !rebuild, budget = budget, onlyWindow = onlyWindow) { latest = it }
     conn.dropAtMs = dropAt; conn.dropForMs = dropFor
     conn.start()
     if (compare != null) { comparePixels(conn, { latest }, File(compare), File(shot ?: "compare-diff.png"), onlyWindow); return }

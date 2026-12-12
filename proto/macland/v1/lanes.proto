@@ -53,6 +53,7 @@ message ControlLane {
     BlobRequest blob_request = 13;
     BlobCancel blob_cancel = 14;
     KeyframeRequest keyframe_request = 15;
+    PanelBudget panel_budget = 16;     // phone → Mac: the session's budget changed (Settings → Text size, D134)
   }
 }
 

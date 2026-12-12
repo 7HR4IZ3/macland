@@ -62,6 +62,14 @@ message Subscribe {
   float pixels_per_point = 3;   // resolution for pixel patches (and video) at the panel's apparent size
   bool video = 4;               // also stream the window's pixels on the video lane (D138)
   uint32 max_fps = 5;           // video frame rate cap; 0 = host default (30)
+  PanelBudget budget = 6;       // this window's panel, when the user resized it in the headset; else the session's
+}
+
+// The size a panel can show legibly (D38, D134), in Mac points. The host resizes full-detail windows to it
+// so apps reflow (D127: the app's own minimum wins). 0 = no preference for that side; width 0 = don't resize.
+message PanelBudget {
+  uint32 width_pt = 1;
+  uint32 height_pt = 2;
 }
 
 message RowRange {               // D10 virtualization
