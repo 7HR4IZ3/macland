@@ -48,12 +48,13 @@ Small and throwaway; each answers one question. Results update the docs and deci
 - Action router with fallbacks, acks, resize budget, safety (D70–D77)
 - Pairing, excluded apps, indicator, menu-bar UI (D79, D27)
 
-**Exit:** the mock client opens a real window, gets snapshots and patches, and presses buttons in it. **Reached 2026-12-11** with Calculator: the desktop simulator rendered the live window and a scripted dwell on "7" pressed the real button (`macland-host serve` + `desktop-sim`; `macland-host probe` checks 7 × 6 = 42 headlessly). Done: capture (window list, per-app queues, notifications, after-action and background checks, stable IDs, diffs, pruning, visible-row virtualization), server (lanes, backpressure, snapshot/patch hold, heartbeat, Bonjour), action router (AX actions, value sets, window buttons, acks); text styles with session tables, sampled fills and pixel patches with blob requests (D15–D16, D19, D25), subtree re-reads on notifications and actions jumping ahead of reads (D22, D74); TLS with the pinned host certificate and QR pairing with signed device auth (D35, D79, P19); all added 2026-12-11. resume with replayed patches (D33, P20). Still open in this phase: synthesized-event fallbacks, resize budget and safety checks (D72, D76–D77); the indicator and menu-bar app.
+**Exit:** the mock client opens a real window, gets snapshots and patches, and presses buttons in it. **Reached 2026-12-11** with Calculator: the desktop simulator rendered the live window and a scripted dwell on "7" pressed the real button (`macland-host serve` + `desktop-sim`; `macland-host probe` checks 7 × 6 = 42 headlessly). Done: capture (window list, per-app queues, notifications, after-action and background checks, stable IDs, diffs, pruning, visible-row virtualization), server (lanes, backpressure, snapshot/patch hold, heartbeat, Bonjour), action router (AX actions, value sets, window buttons, acks); text styles with session tables, sampled fills and pixel patches with blob requests (D15–D16, D19, D25), subtree re-reads on notifications and actions jumping ahead of reads (D22, D74); TLS with the pinned host certificate and QR pairing with signed device auth (D35, D79, P19); all added 2026-12-11; resume with replayed patches (D33, P20); **pixel mode** (D138, P21): window pixels on lane 6 as lossless PNG tiles, H.264 or JPEG, with the AX tree underneath, checked 1-1 against `screencapture` with `desktop-sim --compare`. Still open in this phase: synthesized-event fallbacks, resize budget and safety checks (D72, D76–D77); the indicator and menu-bar app.
 
 ## Phase 3: iOS flat client
 
 - Connection, pairing, resume (D28–D35, D79); first-run screens and error states (D118–D126)
-- Compose component renderer for faithful mode: a macOS-look component set (light and dark), styles and font mapping, pixel patches for icons and custom views (D15–D19, D25, D137)
+- Pixel mode on iOS (D138, P21): PNG tiles or VideoToolbox H.264 into Metal textures, keeping the display's P3 colours; the AX tree underneath for actions
+- Second mode, the native rebuild: a macOS-look component set (light and dark), styles and font mapping, pixel patches for icons and custom views (D15–D19, D25, D137)
 - Actions with prediction and rollback (D32)
 
 **Exit / first demo:** use Finder and Notes from the phone as a 2D remote.
@@ -71,7 +72,7 @@ Small and throwaway; each answers one question. Results update the docs and deci
 ## Phase 5: spatial and standalone
 
 - Basic spatial rules: toolbar ornaments, sidebar/inspector panels, modals, menus (D43)
-- Electron / Chromium enablement, whole-window pixel fallback (D26, D25)
+- Electron / Chromium enablement for the rebuild mode (D26)
 - **Home** and **Cinema** (D86)
 - 6DoF opt-in with room layouts (D57, D41)
 - Debug overlay (D55)
