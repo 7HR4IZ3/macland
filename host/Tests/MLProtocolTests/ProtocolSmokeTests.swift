@@ -24,7 +24,8 @@ final class ProtocolSmokeTests: XCTestCase {
     }
 
     func testLanes() {
-        XCTAssertEqual(Lane.allCases.map(\.rawValue), [0, 1, 2, 3, 4, 5])
+        XCTAssertEqual(Lane.allCases.map(\.rawValue), [0, 1, 2, 3, 4, 5, 6])
+        XCTAssertTrue(Lane.video.isChunked)
         XCTAssertTrue(Lane.snapshot.isChunked)
         XCTAssertFalse(Lane.action.isChunked)
     }

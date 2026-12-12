@@ -35,5 +35,6 @@ let package = Package(
         .testTarget(name: "MLProtocolTests", dependencies: ["MLProtocol"]),
         .testTarget(name: "MLCaptureTests", dependencies: ["MLCapture", "MLProtocol", .product(name: "SwiftProtobuf", package: "swift-protobuf")]),
         .testTarget(name: "MLServerTests", dependencies: ["MLServer", "MLProtocol"]),
+        .testTarget(name: "MLRouterTests", dependencies: ["MLRouter", "MLCapture", "MLProtocol"]),
     ]
 )

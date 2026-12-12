@@ -50,6 +50,7 @@ public final class HostCore: ServerDelegate {
     var captures: [UInt32: Capture] = [:]
     var timers: [DispatchSourceTimer] = []
     public let blobs = BlobStore()
+    let rateLimiter = RateLimiter()
     var pixelsAllowed = false
 
     /// One subscribed window.
@@ -281,23 +282,29 @@ public final class HostCore: ServerDelegate {
     }
 
     public func session(_ s: Session, action a: MLAction) {
+        if windows[a.windowID]?.excluded == true { s.ack(seq: a.seq, status: .excluded, reason: "excluded app"); return }   // D27
         guard let c = captures[a.windowID], let pid = Optional(c.info.pid) else {
             s.ack(seq: a.seq, status: .targetGone, reason: "window not captured"); return
         }
+        // D77: a glitch on the phone can't run away with an app.
+        guard rateLimiter.allow(pid) else { s.ack(seq: a.seq, status: .rateLimited, reason: "over 20 actions/s"); return }
         guard let node = c.tracker[a.node] ?? (a.node == 0 ? c.tracker.tree : nil) else {
             s.ack(seq: a.seq, status: .targetGone, reason: "no node \(a.node)"); return   // never guess (D70)
         }
-        let window = c.element
+        let target = Router.Target(window: c.element, windowID: c.info.windowID, pid: pid)
+        let app = c.info.appName
         let queues = appQueues
         queues.actionQueued(pid)
         queues.queue(pid).async { [weak self] in
             queues.actionStarted(pid)
             let t0 = DispatchTime.now().uptimeNanoseconds
-            let r = Router.perform(a, on: node, window: window)
+            let r = Router.perform(a, on: node, in: target)
             let ms = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
             self?.queue.async {
                 guard let self else { return }
                 s.ack(seq: a.seq, status: r.status, reason: r.reason)
+                // Every fallback is logged (D72): the log shows which apps need adapters. No labels: they can be personal.
+                if let f = r.fallback { self.log("fallback: \(app) \(a.type) → \(f) (\(r.status))") }
                 if self.options.verbose { self.log(String(format: "action %d %@ on #%d → %@ (%.1f ms)", a.seq, "\(a.type)", a.node, "\(r.status)", ms)) }
                 guard r.status == .ok, let c = self.captures[a.windowID] else { return }
                 c.pendingAcks.append(a.seq)

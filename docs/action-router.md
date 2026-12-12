@@ -83,6 +83,14 @@ The ack goes out as soon as the AX call returns (D32); the visible outcome follo
 - **Secure fields** accept keystrokes only.
 - **Destructive actions** are confirmed on the phone (D60); the router double-checks against a list of risky labels ("Delete", "Erase", "Quit", "Don't Save", "Move to Bin", …) and rejects unconfirmed ones with `error(needs_confirm)`.
 
+## Phase 2 implementation (2026-12-11)
+
+- **Fallback chains** (`host/Sources/MLRouter/Router.swift`): press → select (rows, cells, tabs) → `AXPick` → `AXPress` → `AXConfirm` → click; open → `AXOpen` → `AXPress` → double click; focus → `AXFocused` → click; menu → `AXShowMenu` → right click; scroll by points → scroll wheel; close and minimize → ⌘W / ⌘M. A step that answers `unsupported` or an AX error passes to the next; `target_gone` stops the chain.
+- **Synthesized events** (`Synth.swift`): the window gets `AXMain` and `AXRaise`, the app `AXFrontmost` (only if it isn't already in front). `NSRunningApplication.activate()` isn't used because it blocks for about a second in a process without an AppKit run loop. The element's centre must be on a display and show our window: the first on-screen window, front to back, that contains the point must be ours. Events carry the tag `0x4D4C4E44` ("MLND") in the event source user data, and the cursor goes back where it was. Every use is logged as `fallback: <app> <action> → <step>`, without labels.
+- **Secure fields** take keystrokes only: focus, ⌘A when replacing, then Unicode keystrokes in chunks of up to 20 UTF-16 units.
+- **Safety:** 20 actions/s per app with a burst of 20 (token bucket; `rate_limited`); actions on excluded apps get `excluded`; a press, open or confirm on a control whose label starts with a destructive word ("Delete…", "Move to Trash", "Don't Save", …) gets `needs_confirm` unless the action has `confirmed`.
+- **Checked** on Calculator with `ML_FORCE_SYNTH=1`, which skips the AX steps of presses: 7 × 6 = 42 by synthesized clicks alone, about 70 ms per click, with Calculator starting in the background.
+
 ## 9. Later (D78)
 
 - **Drag between apps:** needs both windows visible and unobstructed on the real screen, so it waits for a strategy (temporary window arrangement or a virtual display).
