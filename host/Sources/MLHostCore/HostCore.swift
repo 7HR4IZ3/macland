@@ -55,6 +55,8 @@ public final class HostCore: ServerDelegate {
     var timers: [DispatchSourceTimer] = []
     public let blobs = BlobStore()
     let rateLimiter = RateLimiter()
+    /// D27: everything stops until the user resumes (the menu bar's one-click pause).
+    public private(set) var paused = false
     /// D21: apps whose reads keep timing out.
     var health: [pid_t: AppHealth] = [:]
 
@@ -317,6 +319,7 @@ public final class HostCore: ServerDelegate {
 
     public func session(_ s: Session, action a: MLAction) {
         if windows[a.windowID]?.excluded == true { s.ack(seq: a.seq, status: .excluded, reason: "excluded app"); return }   // D27
+        if paused { s.ack(seq: a.seq, status: .busy, reason: "streaming is paused on the Mac"); return }
         guard let c = captures[a.windowID], let pid = Optional(c.info.pid) else {
             s.ack(seq: a.seq, status: .targetGone, reason: "window not captured"); return
         }
@@ -355,6 +358,60 @@ public final class HostCore: ServerDelegate {
         for c in captures.values where c.subscribers.contains(where: { $0 === s }) { applyBudget(c) }
     }
 
+    // MARK: Pause and status (D27, the menu bar app)
+
+    /// Stops capture, reads and actions (and their pixel streams) until resumed; clients are told.
+    public func setPaused(_ p: Bool) {
+        queue.async { [self] in
+            guard p != paused else { return }
+            paused = p
+            var st = MLHostState(); st.condition = p ? .streamingPaused : .ok
+            server.broadcast(control: .with { $0.hostState = st })
+            log(p ? "streaming paused" : "streaming resumed")
+            for (id, c) in captures {
+                if p {
+                    c.stream?.stop(); c.stream = nil
+                } else {
+                    startPixels(c); updateVideo(c); read(id)
+                    for s in c.subscribers where s.videoCodec != nil { session(s, keyframe: id) }
+                }
+            }
+        }
+    }
+
+    public struct Status: Sendable {
+        public var paused: Bool
+        /// Connected clients' device IDs, and paired devices (id, name, last seen).
+        public var connected: [String]
+        public var devices: [PairedDevice]
+        /// Windows being captured for someone, and the apps they belong to.
+        public var windows: Int
+        public var apps: [String]
+        public var pixelsAllowed: Bool
+        public var excluded: [String]
+        public var streaming: Bool { !paused && windows > 0 }
+    }
+
+    public func status() -> Status {
+        queue.sync {
+            Status(paused: paused,
+                   connected: server.sessions.compactMap { $0.hello?.deviceID },
+                   devices: server.auth.devices.values.sorted { $0.pairedAt < $1.pairedAt },
+                   windows: captures.values.filter { !$0.subscribers.isEmpty }.count,
+                   apps: Array(Set(captures.values.filter { !$0.subscribers.isEmpty }.map(\.info.appName))).sorted(),
+                   pixelsAllowed: pixelsAllowed,
+                   excluded: options.excluded.sorted())
+        }
+    }
+
+    /// Forgets a paired device and drops its connections (D79).
+    public func revoke(_ deviceID: String) {
+        queue.async { [self] in
+            server.auth.revoke(deviceID)
+            server.sessions.filter { $0.hello?.deviceID == deviceID }.forEach { $0.close("device removed on the Mac") }
+        }
+    }
+
     // MARK: Stale apps (D21)
 
     func noteRead(_ c: Capture, timedOut: Bool) {
@@ -376,6 +433,7 @@ public final class HostCore: ServerDelegate {
 
     /// A new or resumed viewer of a stale app's window hears about it.
     func tellIfStale(_ s: Session, _ c: Capture) {
+        if paused { var st = MLHostState(); st.condition = .streamingPaused; s.send(control: .with { $0.hostState = st }) }
         guard health[c.info.pid]?.stale == true else { return }
         var st = MLHostState(); st.condition = .appNotResponding; st.windowID = c.info.windowID; st.bundleID = c.info.bundleID
         s.send(control: .with { $0.hostState = st })
@@ -534,6 +592,7 @@ public final class HostCore: ServerDelegate {
     /// `full: false` (notifications) only the nodes of the elements in `dirty` are re-read, if possible.
     func read(_ windowID: UInt32, full: Bool = true) {
         guard let c = captures[windowID] else { return }
+        if paused { return }
         if let h = health[c.info.pid], h.stale, Date() < h.until { return }   // D21: let it recover
         if full { c.needFull = true }
         guard !c.reading else { c.readAgain = true; return }
@@ -668,7 +727,7 @@ public final class HostCore: ServerDelegate {
     // MARK: Pixels (D16, D25)
 
     private func startPixels(_ c: Capture) {
-        guard pixelsAllowed else { return }
+        guard pixelsAllowed, !paused else { return }
         if let stream = c.stream { if let t = c.tracker.tree { stream.update(frame: t.frame, scale: c.scale) }; return }
         let id = c.info.windowID
         let stream = WindowStream(windowID: id, scale: c.scale, queue: c.pixelQueue, onFrame: { [weak self, weak c] image in

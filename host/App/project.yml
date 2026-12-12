@@ -1,0 +1,37 @@
+# The MACLand Host menu bar app (D101, D27, D79). Generate and build with:
+#   cd host/App && xcodegen generate
+#   xcodebuild -project MACLandHost.xcodeproj -scheme MACLandHost -derivedDataPath build -skipPackagePluginValidation build
+# Not sandboxed: it reads other apps through Accessibility (D83). Needs `protoc` (brew install protobuf).
+name: MACLandHost
+options:
+  bundleIdPrefix: dev.macland
+  deploymentTarget:
+    macOS: "14.0"
+packages:
+  MACLandHostKit:
+    path: ..
+targets:
+  MACLandHost:
+    type: application
+    platform: macOS
+    sources: [Sources]
+    dependencies:
+      - package: MACLandHostKit
+        product: MLHostCore
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: MACLand Host
+        CFBundleShortVersionString: "0.1"
+        LSUIElement: true
+        LSApplicationCategoryType: public.app-category.utilities
+        NSHumanReadableCopyright: Apache-2.0
+    settings:
+      base:
+        PRODUCT_NAME: MACLand Host
+        PRODUCT_BUNDLE_IDENTIFIER: dev.macland.host
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        ENABLE_HARDENED_RUNTIME: NO
+        GENERATE_INFOPLIST_FILE: NO
