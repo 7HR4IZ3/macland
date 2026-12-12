@@ -18,6 +18,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -75,7 +78,7 @@ fun WindowPanel(
 @Composable
 private fun NodeView(n: ViewNode, s: Float, gazeId: Int?, focusedId: Int?) {
     val gazed = n.id == gazeId
-    val pos = Modifier.offset((n.x * s).dp, (n.y * s).dp).requiredSize((n.w * s).dp.coerceAtLeast(0.dp), (n.h * s).dp.coerceAtLeast(0.dp))
+    val pos = Modifier.at(n.x * s, n.y * s, n.w * s, n.h * s)
     val textSize = (n.h * s * 0.5f).coerceIn(10f, 26f).sp
     when (n.kind) {
         Kind.KIND_TEXT, Kind.KIND_LINK -> BasicText(
@@ -126,11 +129,21 @@ private fun NodeView(n: ViewNode, s: Float, gazeId: Int?, focusedId: Int?) {
                 n.kind == Kind.KIND_TOOLBAR -> Color(0x0DFFFFFF)
                 else -> Color.Transparent
             }
-            Box(pos.clip(RoundedCornerShape(if (n.kind == Kind.KIND_ROW) 50 else 0)).background(bg)) {
+            val clipped = if (n.kind == Kind.KIND_SCROLL) pos.clipToBounds() else pos
+            Box(clipped.clip(RoundedCornerShape(if (n.kind == Kind.KIND_ROW) 50 else 0)).background(bg)) {
                 n.children.forEach { NodeView(it, s, gazeId, focusedId) }
             }
         }
     }
+}
+
+/**
+ * Places a node at its frame (dp) inside its parent: exactly that size, at that offset, even when it's
+ * bigger than the parent (a 14,000-point table in a scroll view). `requiredSize` would center it instead.
+ */
+private fun Modifier.at(x: Float, y: Float, w: Float, h: Float) = layout { m, _ ->
+    val p = m.measure(Constraints.fixed(w.dp.roundToPx().coerceAtLeast(0), h.dp.roundToPx().coerceAtLeast(0)))
+    layout(0, 0) { p.place(x.dp.roundToPx(), y.dp.roundToPx()) }
 }
 
 /** The reticle: ring + dot with a dark halo (D107), dwell [progress] 0–1. */
@@ -145,4 +158,50 @@ fun Reticle(progress: Float, modifier: Modifier = Modifier, color: Color = Color
         drawCircle(Color(0x8008102A), radius = 4f * density)
         drawCircle(color, radius = 2.5f * density)
     }
+}
+
+/**
+ * Pixel mode (D138): the window's real pixels, so it looks 1-1 like the Mac window. The AX tree ([root])
+ * isn't drawn; it places the gaze highlight and decides what a dwell does. [pixels] covers the window,
+ * [pointsW] × [pointsH] points (the real window, which can differ from what the app reports); video has
+ * no alpha, so the window's own corner radius clips it.
+ */
+@Composable
+fun PixelWindowPanel(
+    title: String?,
+    root: ViewNode,
+    pixels: androidx.compose.ui.graphics.ImageBitmap,
+    pointsW: Float,
+    pointsH: Float,
+    cornerRadius: Float,
+    scale: Float,
+    gazeId: Int?,
+    lit: Boolean,
+    modifier: Modifier = Modifier,
+    overlay: @Composable () -> Unit = {},
+) {
+    Column(modifier) {
+        if (title != null) BasicText(title, style = TextStyle(color = Glass.Dim, fontSize = 13.sp, fontWeight = FontWeight.Medium), modifier = Modifier.padding(start = 14.dp, bottom = 8.dp))
+        val shape = RoundedCornerShape((cornerRadius * scale).dp)
+        Box(Modifier.size((pointsW * scale).dp, (pointsH * scale).dp).clip(shape)) {
+            // Medium = bilinear (+ mipmaps when shrunk): exactly the frame's pixels at 1:1. High is Skia's
+            // Mitchell cubic, which blurs every edge even at 1:1.
+            androidx.compose.foundation.Image(pixels, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium, modifier = Modifier.fillMaxSize())
+            // Gaze (D107): a soft lift over the control, never a solid fill, so the real pixels stay visible.
+            gazeId?.let { id -> root.frameOf(id) }?.let { (x, y, w, h) ->
+                Box(Modifier.offset((x * scale).dp, (y * scale).dp).size((w * scale).dp, (h * scale).dp)
+                    .clip(RoundedCornerShape(6.dp)).background(Color(0x1FFFFFFF)).border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(6.dp)))
+            }
+            overlay()
+        }
+    }
+}
+
+/** A node's frame in window points (x, y, w, h), or null. */
+fun ViewNode.frameOf(id: Int, ox: Int = 0, oy: Int = 0): List<Int>? {
+    val x0 = ox + (if (this.kind == Kind.KIND_WINDOW) 0 else x)
+    val y0 = oy + (if (this.kind == Kind.KIND_WINDOW) 0 else y)
+    if (this.id == id) return listOf(x0, y0, w, h)
+    return children.firstNotNullOfOrNull { it.frameOf(id, x0, y0) }
 }

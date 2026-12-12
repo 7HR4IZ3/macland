@@ -10,6 +10,17 @@ import dev.macland.core.session.ViewNode
 import dev.macland.core.session.view
 import dev.macland.proto.v1.ActionType
 import dev.macland.proto.v1.AuthResult
+import dev.macland.proto.v1.VideoCodec
+import dev.macland.proto.v1.VideoFrame
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import java.util.concurrent.Executors
+import org.jetbrains.skia.Image as SkiaImage
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.ColorAlphaType
+import org.jetbrains.skia.ColorSpace
+import org.jetbrains.skia.ColorType
+import org.jetbrains.skia.ImageInfo
 import java.net.InetSocketAddress
 import java.net.Socket
 import kotlin.concurrent.thread
@@ -22,16 +33,32 @@ data class SimState(
     val windows: List<Pair<String, ViewNode>> = emptyList(),
     val windowIds: List<Int> = emptyList(),
     val rollbackAt: Map<Int, Long> = emptyMap(),
+    /** Pixel mode (D138): each window's latest decoded frame. */
+    val pixels: Map<Int, WindowPixels> = emptyMap(),
 )
+
+/** A decoded video frame: the window's real pixels and its size and corner radius in points. */
+class WindowPixels(val image: ImageBitmap, val pointsW: Float, val pointsH: Float, val cornerRadius: Float, val seq: Int)
 
 /**
  * JVM transport for the shared ClientSession: a socket, a reader thread, a 20 Hz tick, and a reconnect loop.
  * All session access is under one lock (the shared logic itself is single-threaded, D100).
  */
-class Connection(private val host: String, private val port: Int, private val creds: Credentials?, private val publish: (SimState) -> Unit) {
+class Connection(private val host: String, private val port: Int, private val creds: Credentials?, pixels: Boolean = true, private val publish: (SimState) -> Unit) {
     private val lock = Object()
     /** One session for the whole run: a reconnect resumes it (D33). */
-    private val session = ClientSession(ClientConfig(deviceId = creds?.deviceId ?: "desktop-sim", wallClockMs = { System.currentTimeMillis() }))
+    private val session = ClientSession(ClientConfig(deviceId = creds?.deviceId ?: "desktop-sim", wallClockMs = { System.currentTimeMillis() },
+        videoCodecs = if (pixels) listOf(VideoCodec.VIDEO_CODEC_PNG_TILES, VideoCodec.VIDEO_CODEC_JPEG) else emptyList()))
+    /**
+     * Decoding off the network thread. Tile frames build on each other, so each window's frames are applied in
+     * order (a keyframe makes the ones before it moot); a JPEG frame replaces any older one still waiting.
+     */
+    private val decoder = Executors.newSingleThreadExecutor { Thread(it, "sim-video").apply { isDaemon = true } }
+    private val waiting = HashMap<Int, ArrayDeque<VideoFrame>>()
+    /** Per window: the canvas tiles are drawn into, the last sequence number, and whether we wait for a keyframe. */
+    private class Canvas(val bitmap: Bitmap, var seq: Int)
+    private val canvases = HashMap<Int, Canvas>()
+    private val needKey = HashSet<Int>()
     private var pairing = false
     /** Test hook: drop the connection once at this time (ms since start), to check resume. */
     @Volatile var dropAtMs: Long? = null
@@ -53,6 +80,14 @@ class Connection(private val host: String, private val port: Int, private val cr
                 refresh()
             }
             override fun onRollback(seq: Int, windowId: Int, nodeId: Int) { state = state.copy(rollbackAt = state.rollbackAt + (windowId to now())) }
+            override fun onVideoFrame(frame: VideoFrame) {
+                val q = synchronized(waiting) {
+                    val q = waiting.getOrPut(frame.window_id) { ArrayDeque() }
+                    if (frame.keyframe || frame.codec == VideoCodec.VIDEO_CODEC_JPEG) q.clear()
+                    q.addLast(frame); q
+                }
+                decoder.execute { decodeNext(frame.window_id) }
+            }
         }
     }
     private var pendingWelcome = false
@@ -132,8 +167,45 @@ class Connection(private val host: String, private val port: Int, private val cr
                 hostName = session.welcome?.host_name?.takeIf { it.isNotEmpty() },
                 windows = ids.mapNotNull { id -> session.view(id)?.let { v -> session.windows[id]!!.let { "${it.app_name} · ${it.title}" } to v } },
                 windowIds = ids,
+                pixels = pixels.filterKeys { session.windows.containsKey(it) },
             )
         }
+    }
+
+    private fun decodeNext(windowId: Int) {
+        val f = synchronized(waiting) { waiting[windowId]?.removeFirstOrNull() } ?: return
+        val image: ImageBitmap? = when (f.codec) {
+            VideoCodec.VIDEO_CODEC_PNG_TILES -> applyTiles(f)
+            else -> runCatching { SkiaImage.makeFromEncoded(f.data_.toByteArray()).toComposeImageBitmap() }.getOrNull()
+        }
+        synchronized(lock) {
+            if (image == null) {
+                if (f.codec != VideoCodec.VIDEO_CODEC_PNG_TILES || needKey.add(windowId)) { session.requestKeyframe(windowId); flush() }
+                return
+            }
+            // Lossless tiles carry the real alpha (rounded corners included), so nothing needs clipping.
+            val corner = if (f.codec == VideoCodec.VIDEO_CODEC_PNG_TILES) 0f else f.corner_radius
+            update { copy(pixels = pixels + (windowId to WindowPixels(image, f.points_w, f.points_h, corner, f.seq))) }
+        }
+    }
+
+    /** Draws a tile frame onto the window's canvas; null if it can't (a gap: wait for a keyframe). */
+    private fun applyTiles(f: VideoFrame): ImageBitmap? {
+        val id = f.window_id
+        var c = canvases[id]
+        val images = f.tiles.map { t -> runCatching { SkiaImage.makeFromEncoded(t.png.toByteArray()) }.getOrNull() ?: return null }
+        if (f.keyframe) {
+            // Tiles carry the display's profile; drawing converts them once, into the simulator's sRGB.
+            c = Canvas(Bitmap().apply { allocPixels(ImageInfo(f.width, f.height, ColorType.BGRA_8888, ColorAlphaType.PREMUL, ColorSpace.sRGB)) }, f.seq)
+            canvases[id] = c; needKey.remove(id)
+        } else if (c == null || id in needKey || f.seq != c.seq + 1 || c.bitmap.width != f.width || c.bitmap.height != f.height) {
+            return null
+        }
+        val canvas = org.jetbrains.skia.Canvas(c.bitmap)
+        val copy = org.jetbrains.skia.Paint().apply { blendMode = org.jetbrains.skia.BlendMode.SRC }   // tiles replace, alpha included
+        f.tiles.forEachIndexed { i, t -> canvas.drawImage(images[i], t.x.toFloat(), t.y.toFloat(), copy) }
+        c.seq = f.seq
+        return SkiaImage.makeFromBitmap(c.bitmap).toComposeImageBitmap()
     }
 
     private fun update(f: SimState.() -> SimState) { state = state.f(); publish(state) }

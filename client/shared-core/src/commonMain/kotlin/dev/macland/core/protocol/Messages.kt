@@ -10,6 +10,8 @@ import dev.macland.proto.v1.Patch
 import dev.macland.proto.v1.PatchLane
 import dev.macland.proto.v1.Snapshot
 import dev.macland.proto.v1.SnapshotLane
+import dev.macland.proto.v1.VideoFrame
+import dev.macland.proto.v1.VideoLane
 
 /** A decoded message, by lane. */
 sealed class Message {
@@ -19,6 +21,7 @@ sealed class Message {
     class OfPatch(val patch: Patch) : Message()
     class OfSnapshot(val snapshot: Snapshot) : Message()
     class OfBlob(val blob: Blob) : Message()
+    class OfVideo(val frame: VideoFrame) : Message()
 }
 
 /**
@@ -34,6 +37,7 @@ object Messages {
             Lane.PATCH -> Message.OfPatch(PatchLane.ADAPTER.decode(bytes).patch ?: throw ProtocolException("empty patch"))
             Lane.SNAPSHOT -> Message.OfSnapshot(SnapshotLane.ADAPTER.decode(inflate(bytes)).snapshot ?: throw ProtocolException("empty snapshot"))
             Lane.BLOB -> Message.OfBlob(BlobLane.ADAPTER.decode(bytes).blob ?: throw ProtocolException("empty blob"))
+            Lane.VIDEO -> Message.OfVideo(VideoLane.ADAPTER.decode(bytes).frame ?: throw ProtocolException("empty video frame"))
         }
     } catch (e: ProtocolException) { throw e } catch (e: Exception) { throw ProtocolException("undecodable lane ${lane.id} message", e) }
 
@@ -56,6 +60,7 @@ fun LaneScheduler.sendControl(m: ControlLane) = send(Lane.CONTROL, ControlLane.A
 fun LaneScheduler.sendPatch(p: Patch) = send(Lane.PATCH, PatchLane.ADAPTER.encode(PatchLane(patch = p)))
 fun LaneScheduler.sendSnapshot(s: Snapshot) = send(Lane.SNAPSHOT, Messages.encodeSnapshot(s))
 fun LaneScheduler.sendBlob(b: Blob) = send(Lane.BLOB, BlobLane.ADAPTER.encode(BlobLane(blob = b)))
+fun LaneScheduler.sendVideo(f: VideoFrame) = send(Lane.VIDEO, VideoLane.ADAPTER.encode(VideoLane(frame = f)))
 
 /** Frames → whole messages for one connection: decoder + reassembler + lane decode. */
 class MessageReader {

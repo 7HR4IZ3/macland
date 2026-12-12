@@ -7,10 +7,11 @@ enum class Lane(val id: Int) {
     CONTROL(2),
     PATCH(3),
     SNAPSHOT(4),
-    BLOB(5);
+    BLOB(5),
+    VIDEO(6);
 
-    /** Snapshots and blobs may be split into ≤ 16 KB chunks (D29). */
-    val chunked: Boolean get() = this == SNAPSHOT || this == BLOB
+    /** Snapshots, blobs and video frames may be split into ≤ 16 KB chunks (D29, D138). */
+    val chunked: Boolean get() = this == SNAPSHOT || this == BLOB || this == VIDEO
 
     companion object {
         fun of(id: Int): Lane? = entries.firstOrNull { it.id == id }

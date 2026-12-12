@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import dev.macland.core.session.PairingLink
+import dev.macland.ui.panel.PixelWindowPanel
 import kotlin.system.exitProcess
 import androidx.compose.ui.window.rememberWindowState
 import dev.macland.core.input.DwellEvent
@@ -63,26 +64,38 @@ import kotlin.math.sin
  * Usage: desktop-sim [--pair LINK | --mock] [--host 127.0.0.1] [--port 7420] [--screenshot out.png [--dwell-at x,y]]
  * `--pair` pairs with the Mac in the link (`macland-host serve --pair` prints it); later runs connect to that Mac
  * over pinned TLS. `--mock` (or no paired Mac) connects over plain TCP to the mock host.
+ * Windows stream their real pixels (D138) unless `--rebuild` asks for the native rebuild from the AX tree.
+ * `--compare REAL.png [--screenshot diff.png]` checks pixel mode against a capture of the real window.
  * `--drop-at ms[:offline ms]` drops the connection once at that time, to check that the reconnect resumes the session (D33).
  * `--dwell-at` rests the simulated gaze at a point for 1.2 s before the screenshot (end-to-end dwell check).
  */
 fun main(args: Array<String>) {
     var host: String? = null; var port = 7420; var shot: String? = null; var dwellAt: Offset? = null
-    var pair: String? = null; var mock = false; var dropAt: Long? = null; var dropFor = 0L
+    var pair: String? = null; var mock = false; var dropAt: Long? = null; var dropFor = 0L; var dumpTree = false; var rebuild = false; var compare: String? = null; var onlyWindow: Int? = null
     var i = 0
-    while (i < args.size) { when (args[i]) { "--pair" -> pair = args[++i]; "--mock" -> mock = true; "--drop-at" -> args[++i].split(":").let { dropAt = it[0].toLong(); dropFor = it.getOrNull(1)?.toLong() ?: 0 }; "--host" -> host = args[++i]; "--port" -> port = args[++i].toInt(); "--screenshot" -> shot = args[++i]; "--dwell-at" -> dwellAt = args[++i].split(",").let { Offset(it[0].toFloat(), it[1].toFloat()) } }; i++ }
+    while (i < args.size) { when (args[i]) { "--pair" -> pair = args[++i]; "--mock" -> mock = true; "--drop-at" -> args[++i].split(":").let { dropAt = it[0].toLong(); dropFor = it.getOrNull(1)?.toLong() ?: 0 }; "--host" -> host = args[++i]; "--port" -> port = args[++i].toInt(); "--screenshot" -> shot = args[++i]; "--dump-tree" -> dumpTree = true; "--rebuild" -> rebuild = true; "--compare" -> compare = args[++i]; "--window" -> onlyWindow = args[++i].toInt(); "--dwell-at" -> dwellAt = args[++i].split(",").let { Offset(it[0].toFloat(), it[1].toFloat()) } }; i++ }
     var latest by mutableStateOf(SimState())
     val creds = if (mock) null else Credentials()
     if (pair != null) {
         val link = PairingLink.parse(pair) ?: run { System.err.println("not a MACLand pairing link"); exitProcess(2) }
         creds!!.startPairing(link, host)
     }
-    val conn = Connection(host ?: "127.0.0.1", port, creds?.takeIf { it.target != null }) { latest = it }
+    val conn = Connection(host ?: "127.0.0.1", port, creds?.takeIf { it.target != null }, pixels = !rebuild) { latest = it }
     conn.dropAtMs = dropAt; conn.dropForMs = dropFor
     conn.start()
+    if (compare != null) { comparePixels(conn, { latest }, File(compare), File(shot ?: "compare-diff.png"), onlyWindow); return }
     if (shot != null) {
         dropAt?.let { Thread.sleep(it + dropFor + 3000) }   // `--drop-at ms`: drop once, then screenshot after the reconnect
-        screenshot(conn, { latest }, File(shot), dwellAt); return
+        screenshot(conn, { latest }, File(shot), dwellAt)
+        // `--dump-tree`: kinds and frames of what was drawn (no labels or text: they can be personal).
+        if (dumpTree) latest.windows.forEach { (_, root) ->
+            fun walk(n: dev.macland.core.session.ViewNode, d: Int) {
+                println("  ".repeat(d) + "${n.kind.name.removePrefix("KIND_")} #${n.id} ${n.x},${n.y} ${n.w}x${n.h}" + (if (n.text != null || n.label != null) " [text]" else "") + " (${n.children.size})")
+                if (d < 12) n.children.take(6).forEach { walk(it, d + 1) }
+            }
+            walk(root, 0)
+        }
+        return
     }
     application {
         Window(onCloseRequest = { conn.stop(); exitApplication() }, title = "MACLand Simulator", state = rememberWindowState(width = 1440.dp, height = 860.dp),
@@ -154,11 +167,10 @@ fun SimApp(s: SimState, conn: Connection?) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                 s.windows.forEachIndexed { idx, (title, root) ->
                     val wid = s.windowIds[idx]
-                    val scale = min(1f, 640f / root.w.coerceAtLeast(1))
+                    val scale = min(1f, 640f / (s.pixels[wid]?.pointsW ?: root.w.toFloat()).coerceAtLeast(1f))
                     val shake = s.rollbackAt[wid]?.let { now - it }?.takeIf { it in 0..400 }?.let { sin(it / 25.0).toFloat() * 6f * (1 - it / 400f) } ?: 0f
-                    WindowPanel(title, root, scale, gazeId = gaze?.takeIf { it.windowId == wid }?.node?.id, focusedId = Ui.focused?.takeIf { it.first == wid }?.second,
-                        lit = gaze?.windowId == wid,
-                        modifier = Modifier.offset(x = shake.dp)
+                    val px = s.pixels[wid]
+                    val panelModifier = Modifier.offset(x = shake.dp)
                             .onPointerEvent(PointerEventType.Move) { e ->
                                 val p = e.changes.first().position; val pt = Offset(p.x / density, p.y / density - 28f)   // below the title row
                                 pointer = wid to pt
@@ -166,10 +178,14 @@ fun SimApp(s: SimState, conn: Connection?) {
                                 gaze = hit?.let { Gaze(wid, it, pt.x / scale - absX(root, it.id)) }
                             }
                             .onPointerEvent(PointerEventType.Exit) { gaze = null; pointer = null }
-                            .onPointerEvent(PointerEventType.Press) { gaze?.let { g -> conn?.let { actOn(it, g.windowId, g.node, g.localX) }; dwell.reset(markFired = true) } },
-                        overlay = {
+                            .onPointerEvent(PointerEventType.Press) { gaze?.let { g -> conn?.let { actOn(it, g.windowId, g.node, g.localX) }; dwell.reset(markFired = true) } }
+                    val overlay: @Composable () -> Unit = {
                             pointer?.takeIf { it.first == wid }?.let { (_, pt) -> Reticle(progress, Modifier.offset((pt.x - 14).dp, (pt.y - 14).dp)) }
-                        })
+                    }
+                    val gazeId = gaze?.takeIf { it.windowId == wid }?.node?.id
+                    if (px != null) PixelWindowPanel(title, root, px.image, px.pointsW, px.pointsH, px.cornerRadius, scale, gazeId, lit = gaze?.windowId == wid, modifier = panelModifier, overlay = overlay)
+                    else WindowPanel(title, root, scale, gazeId = gazeId, focusedId = Ui.focused?.takeIf { it.first == wid }?.second,
+                        lit = gaze?.windowId == wid, modifier = panelModifier, overlay = overlay)
                 }
             }
         }

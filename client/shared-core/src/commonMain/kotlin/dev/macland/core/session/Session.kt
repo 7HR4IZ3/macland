@@ -13,6 +13,9 @@ import dev.macland.core.protocol.sendAction
 import dev.macland.core.protocol.sendControl
 import dev.macland.proto.v1.AckStatus
 import dev.macland.proto.v1.AuthResult
+import dev.macland.proto.v1.KeyframeRequest
+import dev.macland.proto.v1.VideoCodec
+import dev.macland.proto.v1.VideoFrame
 import dev.macland.proto.v1.SessionStart
 import dev.macland.proto.v1.Pairing
 import okio.ByteString
@@ -50,9 +53,18 @@ class ClientConfig(
     val auth: ClientAuth? = null,
     /** Wall clock (Unix ms) for the signed auth time; the session's own clock may be monotonic. */
     val wallClockMs: () -> Long = { 0L },
+    /**
+     * Window pixels (D138): codecs this client decodes, preferred first. Non-empty = every subscribed window
+     * also streams its real pixels, which is what makes a window look 1-1 like the Mac's.
+     */
+    val videoCodecs: List<VideoCodec> = emptyList(),
+    /** Video frame rate cap; 0 = host default (30). */
+    val videoFps: Int = 0,
 )
 
 interface SessionListener {
+    /** A window's encoded pixels (D138), for the platform decoder; call [ClientSession.requestKeyframe] if it can't decode. */
+    fun onVideoFrame(frame: VideoFrame) {}
     fun onWindows() {}
     fun onWindowChanged(windowId: Int) {}
     fun onAck(seq: Int, status: AckStatus) {}
@@ -115,7 +127,9 @@ class ClientSession(
             protocol = ProtocolVersion(ProtocolInfo.MAJOR, ProtocolInfo.MINOR),
             app_version = config.appVersion,
             device_id = config.deviceId,
-            capabilities = listOf(Capability.CAPABILITY_STYLES, Capability.CAPABILITY_TEXT_EDITS),
+            capabilities = listOf(Capability.CAPABILITY_STYLES, Capability.CAPABILITY_TEXT_EDITS) +
+                if (config.videoCodecs.isNotEmpty()) listOf(Capability.CAPABILITY_VIDEO) else emptyList(),
+            video_codecs = config.videoCodecs,
             max_texture_size = 4096,
             pixels_per_degree = config.pixelsPerDegree,
             locale = config.locale,
@@ -234,7 +248,8 @@ class ClientSession(
                 if (ack.status == AckStatus.ACK_STATUS_OK) p.deadlineMs = nowMs + PREDICTION_TIMEOUT_MS + rttMs
                 else rollback(p)
             }
-            is Message.OfAction, is Message.OfBlob -> {}   // actions only flow phone → Mac; blobs: Phase 3
+            is Message.OfVideo -> if (windows.containsKey(m.frame.window_id)) listener?.onVideoFrame(m.frame)
+            is Message.OfAction, is Message.OfBlob -> {}   // actions only flow phone → Mac; blobs: native rebuild mode
         }
     }
 
@@ -286,7 +301,13 @@ class ClientSession(
     }
 
     fun subscribe(windowId: Int, detail: Detail) {
-        outgoing.sendControl(ControlLane(subscribe = Subscribe(window_id = windowId, detail = detail, pixels_per_point = 2f)))
+        outgoing.sendControl(ControlLane(subscribe = Subscribe(window_id = windowId, detail = detail, pixels_per_point = 2f,
+            video = config.videoCodecs.isNotEmpty() && detail != Detail.DETAIL_OFF, max_fps = config.videoFps)))
+    }
+
+    /** The decoder lost its place (or started late): the next frame for the window will be a keyframe. */
+    fun requestKeyframe(windowId: Int) {
+        outgoing.sendControl(ControlLane(keyframe_request = KeyframeRequest(window_id = windowId)))
     }
 
     companion object { const val PREDICTION_TIMEOUT_MS = 500L }
