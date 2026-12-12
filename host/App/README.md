@@ -4,7 +4,7 @@ The menu bar app (SwiftUI `MenuBarExtra`), running `MLHostCore` in-process:
 
 - **Streaming indicator** (D27): the menu bar icon shows when windows are being streamed (radio waves), paused, or idle.
 - **One-click pause** (D27): stops capture, reads and actions; headsets get `HOST_CONDITION_STREAMING_PAUSED` and actions answer `busy`.
-- **Pair a headset** (D79): a 2-minute pairing QR.
+- **Pair a headset** (D79): a 2-minute pairing QR, with **Copy link** and **Copy simulator command** (the `desktop-sim --pair` command, to paste in `client/`).
 - **Headsets**: the paired devices, with the connected ones marked; Remove revokes a device and drops its connection.
 - **Permissions**: Accessibility and Screen Recording, with a shortcut to System Settings.
 - **Quit** puts resized Mac windows back to their own size (D76).

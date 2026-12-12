@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MenuView: View {
     @EnvironmentObject var model: HostModel
+    @State private var copied: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -58,8 +59,26 @@ struct MenuView: View {
             let left = max(0, Int(p.until.timeIntervalSince(model.now)))
             Text("Scan with MACLand on your phone · \(left / 60):\(String(format: "%02d", left % 60))")
                 .font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                copy("Copy link", p.link)
+                copy("Copy simulator command", "./gradlew :desktop-sim:run --args=\"--pair '\(p.link)'\"")
+            }
+            .font(.caption)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// Puts `text` on the clipboard, for pairing the desktop simulator or a phone without scanning.
+    private func copy(_ title: String, _ text: String) -> some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            copied = title
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if copied == title { copied = nil } }
+        } label: {
+            Text(copied == title ? "Copied" : title).foregroundStyle(.tint)
+        }
+        .buttonStyle(.plain)
     }
 
     private var devices: some View {
