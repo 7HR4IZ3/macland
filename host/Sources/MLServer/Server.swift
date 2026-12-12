@@ -18,6 +18,8 @@ public protocol ServerDelegate: AnyObject {
     /// snapshot. `token` is the parked session it comes from.
     func session(_ s: Session, resume: MLSubscribe, clientRev: UInt32?, token: Data)
     func session(_ s: Session, resync windowID: UInt32)
+    /// The session's next video frame for the window must be a keyframe (a gap, or the client asked, D138).
+    func session(_ s: Session, keyframe windowID: UInt32)
     /// The delegate must answer with `s.ack(...)` (D74: immediately after performing).
     func session(_ s: Session, action: MLAction)
     func sessionClosed(_ s: Session)
@@ -114,6 +116,18 @@ public final class Session {
     private var tables = SessionTables()
     /// Blob message IDs in flight by hash, so a BlobCancel can drop the rest of one (D13).
     private var blobsInFlight: [Data: UInt64] = [:]
+    /// Video (D138): the newest queued frame per window (replaced while it hasn't started sending),
+    /// sequence numbers, and windows whose H.264 chain broke and wait for a keyframe.
+    private var videoQueued: [UInt32: UInt64] = [:]
+    private var videoSeq: [UInt32: UInt32] = [:]
+    private var videoNeedsKey = Set<UInt32>()
+    public private(set) var videoDropped = 0
+    public private(set) var videoSent = 0
+    /// The first codec in the client's list that the host can encode, if it asked for video.
+    public var videoCodec: MLVideoCodec? {
+        guard let h = hello, h.capabilities.contains(.video) else { return nil }
+        return h.videoCodecs.first { [.pngTiles, .h264, .jpeg].contains($0) }
+    }
 
     init(connection: NWConnection, server: Server) {
         self.connection = connection; self.server = server
@@ -241,7 +255,10 @@ public final class Session {
             }
         case .subscribe(let s)?:
             guard hello != nil else { return }
-            if s.detail == .off { subscriptions[s.windowID] = nil; held[s.windowID] = nil; inFlight[s.windowID] = nil; tables.forget(s.windowID) }
+            if s.detail == .off {
+                subscriptions[s.windowID] = nil; held[s.windowID] = nil; inFlight[s.windowID] = nil; tables.forget(s.windowID)
+                videoQueued[s.windowID] = nil; videoNeedsKey.remove(s.windowID)
+            }
             else { subscriptions[s.windowID] = s }
             server.delegate?.session(self, subscribe: s)
         case .resync(let r)?:
@@ -259,6 +276,8 @@ public final class Session {
             pump()
         case .blobCancel(let r)?:
             for hash in r.hashes { if let id = blobsInFlight.removeValue(forKey: hash) { _ = out.cancel(.blob, messageID: id) } }
+        case .keyframeRequest(let k)?:
+            if subscriptions[k.windowID]?.video == true { server.delegate?.session(self, keyframe: k.windowID) }
         case .goodbye?:
             final = true
             close("client said goodbye")
@@ -318,12 +337,35 @@ public final class Session {
         pump()
     }
 
+    /// A window's video frame (D138). Latest wins: a queued frame that hasn't started sending is replaced.
+    /// For H.264 that breaks the chain, so frames are skipped until a keyframe, which is asked for.
+    public func send(video frame: MLVideoFrame) {
+        let windowID = frame.windowID
+        guard open, subscriptions[windowID]?.video == true, frame.codec == videoCodec else { return }
+        if let old = videoQueued[windowID], out.cancel(.video, messageID: old) {
+            videoDropped += 1
+            if frame.codec != .jpeg && !frame.keyframe { videoNeedsKey.insert(windowID) }
+        }
+        if videoNeedsKey.contains(windowID) {
+            guard frame.keyframe else { server.delegate?.session(self, keyframe: windowID); return }
+            videoNeedsKey.remove(windowID)
+        }
+        var f = frame
+        let seq = (videoSeq[windowID] ?? 0) &+ 1
+        videoSeq[windowID] = seq
+        f.seq = seq
+        videoQueued[windowID] = try? out.send(video: f)
+        videoSent += 1
+        pump()
+    }
+
     /// One write in flight; the scheduler picks the next frames by lane priority (D29).
     private func pump() {
         guard open, !sending, !out.isEmpty else { return }
         var buf: [UInt8] = []
         while buf.count < 64 * 1024, let f = out.poll() {
             if f.lane == .blob && f.isLast, let h = blobsInFlight.first(where: { $0.value == f.messageID })?.key { blobsInFlight[h] = nil }
+            if f.lane == .video && f.chunkIndex == 0, let w = videoQueued.first(where: { $0.value == f.messageID })?.key { videoQueued[w] = nil }   // started: can't be replaced now
             if f.lane == .snapshot && f.isLast, let w = inFlight.first(where: { $0.value == f.messageID })?.key {
                 inFlight[w] = nil
                 if let h = held.removeValue(forKey: w) { var p = h; tables.prepare(&p); try? out.send(patch: p) }

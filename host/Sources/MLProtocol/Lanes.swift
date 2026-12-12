@@ -9,9 +9,10 @@ public enum Lane: UInt8, CaseIterable, Sendable {
     case patch = 3
     case snapshot = 4
     case blob = 5
+    case video = 6
 
-    /// Snapshots and blobs may be split into ≤ 16 KB chunks (D29).
-    public var isChunked: Bool { self == .snapshot || self == .blob }
+    /// Snapshots, blobs and video frames may be split into ≤ 16 KB chunks (D29, D138).
+    public var isChunked: Bool { self == .snapshot || self == .blob || self == .video }
 }
 
 /// Protocol version spoken by this build (D96).

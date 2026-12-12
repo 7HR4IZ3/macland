@@ -14,6 +14,7 @@ public enum Message {
     case patch(MLPatch)
     case snapshot(MLSnapshot)
     case blob(MLBlob)
+    case video(MLVideoFrame)
 }
 
 public enum Messages {
@@ -26,6 +27,7 @@ public enum Messages {
             case .patch: return .patch(try MLPatchLane(serializedBytes: bytes).patch)
             case .snapshot: return .snapshot(try MLSnapshotLane(serializedBytes: try inflateSnapshot(bytes)).snapshot)
             case .blob: return .blob(try MLBlobLane(serializedBytes: bytes).blob)
+            case .video: return .video(try MLVideoLane(serializedBytes: bytes).frame)
             }
         } catch let e as ProtocolError { throw e } catch { throw ProtocolError("undecodable lane \(lane.rawValue) message: \(error)") }
     }
@@ -86,6 +88,7 @@ public extension LaneScheduler {
     func send(patch p: MLPatch) throws { var m = MLPatchLane(); m.patch = p; send(.patch, try m.serializedBytes()) }
     @discardableResult func send(snapshot s: MLSnapshot) throws -> UInt64 { send(.snapshot, try Messages.encodeSnapshot(s)) }
     @discardableResult func send(blob b: MLBlob) throws -> UInt64 { var m = MLBlobLane(); m.blob = b; return send(.blob, try m.serializedBytes()) }
+    @discardableResult func send(video f: MLVideoFrame) throws -> UInt64 { var m = MLVideoLane(); m.frame = f; return send(.video, try m.serializedBytes()) }
 }
 
 /// Frames → whole messages for one connection.

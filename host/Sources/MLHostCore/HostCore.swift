@@ -79,6 +79,13 @@ public final class HostCore: ServerDelegate {
         /// last few seconds of patches, which a resumed client gets instead of a snapshot.
         var parked: [Data: Date] = [:]
         var recent = PatchRing()
+        /// Video (D138), used on the pixel queue: one encoder per codec viewers asked for, and the last
+        /// frame, so a new viewer or a keyframe request gets a picture even when nothing changes.
+        var encoders: [MLVideoCodec: VideoEncoder] = [:]
+        var lastBuffer: (buffer: CVPixelBuffer, points: CGSize)?
+        var cornerRadius: CGFloat = 0
+        /// On the host queue: frames and bytes since the last log line.
+        var videoStats = (frames: 0, bytes: 0, keys: 0, since: Date())
         var idle: Bool { subscribers.isEmpty && parked.isEmpty }
 
         /// Sends a patch to the subscribers and keeps it for resumes.
@@ -199,7 +206,7 @@ public final class HostCore: ServerDelegate {
         if sub.detail == .off {
             captures[windowID]?.subscribers.removeAll { $0 === s }
             captures[windowID]?.pixelsPerPoint[ObjectIdentifier(s)] = nil
-            if captures[windowID]?.idle == true { captures[windowID] = nil }
+            if captures[windowID]?.idle == true { captures[windowID] = nil } else if let c = captures[windowID] { updateVideo(c) }
             return
         }
         guard let info = windows[windowID], !info.excluded else { return }
@@ -211,6 +218,18 @@ public final class HostCore: ServerDelegate {
         observers.watch(info.pid)
         if let snap = c.tracker.snapshot() { s.send(snapshot: snap) } else { read(windowID) }
         startPixels(c)
+        updateVideo(c)
+        if sub.video { session(s, keyframe: windowID) }
+    }
+
+    /// Re-encodes the window's last frame as a keyframe for this session's codec.
+    public func session(_ s: Session, keyframe windowID: UInt32) {
+        guard let c = captures[windowID], let codec = s.videoCodec else { return }
+        c.pixelQueue.async { [weak c] in
+            guard let c, let enc = c.encoders[codec] else { return }
+            enc.requestKeyframe()
+            if let last = c.lastBuffer { enc.encode(last.buffer, points: last.points, cornerRadius: c.cornerRadius, captureUs: UInt64(Date().timeIntervalSince1970 * 1e6)) }
+        }
     }
 
     public func session(_ s: Session, resync windowID: UInt32) {
@@ -224,7 +243,7 @@ public final class HostCore: ServerDelegate {
             c.subscribers.removeAll { $0 === s }
             c.pixelsPerPoint[ObjectIdentifier(s)] = nil
             if let token = s.parkedAs { c.parked[token] = until }
-            if c.idle { captures[id] = nil }
+            if c.idle { captures[id] = nil } else { updateVideo(c) }
         }
     }
 
@@ -248,6 +267,8 @@ public final class HostCore: ServerDelegate {
             read(windowID)
         }
         startPixels(c)
+        updateVideo(c)
+        if sub.video { session(s, keyframe: windowID) }
     }
 
     /// Forgets dropped sessions after ResumeStore.lifetime, and the windows only they kept captured.
@@ -461,6 +482,55 @@ public final class HostCore: ServerDelegate {
         })
         c.stream = stream
         stream.start()
+    }
+
+    /// Who watches the window's pixels (D138) decides the codecs and the frame rate (30 by default, at most
+    /// 60; 2 when nobody watches and only the sampler needs frames).
+    private func updateVideo(_ c: Capture) {
+        let id = c.info.windowID
+        let viewers = c.subscribers.filter { $0.subscriptions[id]?.video == true && $0.videoCodec != nil }
+        let codecs = Set(viewers.compactMap(\.videoCodec))
+        let fps = viewers.map { s -> Int in let f = Int(s.subscriptions[id]?.maxFps ?? 0); return f == 0 ? 30 : min(f, 60) }.max() ?? 2
+        guard let stream = c.stream else { return }
+        stream.update(frame: c.tracker.tree?.frame ?? .zero, scale: c.scale, fps: fps)
+        stream.nativeColor = codecs.contains(.pngTiles)
+        c.pixelQueue.async { [weak self, weak c] in
+            guard let self, let c else { return }
+            for codec in c.encoders.keys where !codecs.contains(codec) { c.encoders[codec]?.invalidate(); c.encoders[codec] = nil }
+            for codec in codecs where c.encoders[codec] == nil {
+                c.encoders[codec] = VideoEncoder(codec: codec) { [weak self, weak c] f in
+                    self?.queue.async { if let self, let c { self.deliver(f, c) } }
+                }
+            }
+            if codecs.isEmpty { stream.onBuffer = nil; c.lastBuffer = nil; return }
+            stream.onBuffer = { [weak c] buffer, points, us, dirty in
+                guard let c else { return }
+                c.lastBuffer = (buffer, points)
+                let corner = VideoEncoder.cornerRadius(buffer, pixelsPerPoint: points.width > 0 ? CGFloat(CVPixelBufferGetWidth(buffer)) / points.width : 1)
+                c.cornerRadius = corner
+                for enc in c.encoders.values { enc.encode(buffer, points: points, cornerRadius: corner, captureUs: us, dirty: dirty) }
+            }
+        }
+    }
+
+    /// On the host queue: an encoded frame to each viewer that uses its codec.
+    private func deliver(_ e: EncodedFrame, _ c: Capture) {
+        guard captures[c.info.windowID] === c else { return }
+        var f = MLVideoFrame()
+        f.windowID = c.info.windowID; f.codec = e.codec; f.keyframe = e.keyframe
+        f.width = UInt32(e.width); f.height = UInt32(e.height)
+        f.pointsW = Float(e.points.width); f.pointsH = Float(e.points.height)
+        f.captureUs = e.captureUs; f.data = e.data; f.cornerRadius = Float(e.cornerRadius)
+        f.tiles = e.tiles.map { t in var m = MLTile(); m.x = UInt32(t.x); m.y = UInt32(t.y); m.png = t.png; return m }
+        for s in c.subscribers where s.videoCodec == e.codec { s.send(video: f) }
+        guard options.verbose else { return }
+        c.videoStats.frames += 1; c.videoStats.bytes += e.data.count + e.tiles.reduce(0) { $0 + $1.png.count }; c.videoStats.keys += e.keyframe ? 1 : 0
+        let dt = Date().timeIntervalSince(c.videoStats.since)
+        if dt >= 5 {
+            log(String(format: "window %d: video %@ %dx%d, %.1f fps, %.0f KB/s, %d keyframes", c.info.windowID, "\(e.codec)", e.width, e.height,
+                       Double(c.videoStats.frames) / dt, Double(c.videoStats.bytes) / dt / 1024, c.videoStats.keys))
+            c.videoStats = (0, 0, 0, Date())
+        }
     }
 
     /// New layout: new regions for the sampler, which runs again on the last frame (the frame for a

@@ -59,7 +59,9 @@ enum Detail {
 message Subscribe {
   uint32 window_id = 1;
   Detail detail = 2;
-  float pixels_per_point = 3;   // resolution for pixel patches at the panel's apparent size
+  float pixels_per_point = 3;   // resolution for pixel patches (and video) at the panel's apparent size
+  bool video = 4;               // also stream the window's pixels on the video lane (D138)
+  uint32 max_fps = 5;           // video frame rate cap; 0 = host default (30)
 }
 
 message RowRange {               // D10 virtualization
@@ -155,4 +157,43 @@ message Blob {
   uint32 width = 3;              // pixels
   uint32 height = 4;
   bytes data = 5;
+}
+
+// ---------- Window pixels (lane 6, D138) ----------
+// The window's real pixels, so a window looks exactly like it does on the Mac. The AX tree still
+// arrives as snapshots and patches, for gaze snapping, actions and text input.
+
+enum VideoCodec {
+  VIDEO_CODEC_UNSPECIFIED = 0;
+  VIDEO_CODEC_JPEG = 1;            // every frame stands alone (the desktop simulator)
+  VIDEO_CODEC_H264 = 2;            // Annex B, no B-frames; keyframes carry SPS/PPS
+  VIDEO_CODEC_HEVC = 3;            // Annex B, no B-frames; keyframes carry VPS/SPS/PPS
+  VIDEO_CODEC_PNG_TILES = 4;       // lossless with alpha: a keyframe is one tile covering the frame, other frames
+                                   // only the regions that changed (exactly the Mac's pixels, the 1-1 default)
+}
+
+message Tile {                     // VIDEO_CODEC_PNG_TILES: a PNG drawn at (x, y) pixels over the previous frame
+  uint32 x = 1;
+  uint32 y = 2;
+  bytes png = 3;
+}
+
+message VideoFrame {
+  uint32 window_id = 1;
+  uint32 seq = 2;                  // per window and session; a gap means frames were dropped
+  VideoCodec codec = 3;
+  bool keyframe = 4;
+  uint32 width = 5;                // pixels
+  uint32 height = 6;
+  float points_w = 7;              // the window's size in points: pixels per point = width / points_w
+  float points_h = 8;
+  uint64 capture_us = 9;           // host clock, when the frame was captured
+  bytes data = 10;
+  float corner_radius = 11;        // the window's rounded corners in points, measured from the capture's alpha (video has none)
+  repeated Tile tiles = 12;        // VIDEO_CODEC_PNG_TILES (data is empty)
+}
+
+// After a decode error or a gap: the next frame for the window is a keyframe.
+message KeyframeRequest {
+  uint32 window_id = 1;
 }

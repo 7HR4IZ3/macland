@@ -7,6 +7,7 @@
 //   lane 3  PatchLane     Mac → phone
 //   lane 4  SnapshotLane  Mac → phone   (chunked, deflate)
 //   lane 5  BlobLane      Mac → phone   (chunked)
+//   lane 6  VideoLane     Mac → phone   (chunked; window pixels, D138)
 
 syntax = "proto3";
 
@@ -51,6 +52,7 @@ message ControlLane {
     Resync resync = 12;
     BlobRequest blob_request = 13;
     BlobCancel blob_cancel = 14;
+    KeyframeRequest keyframe_request = 15;
   }
 }
 
@@ -64,4 +66,8 @@ message SnapshotLane {
 
 message BlobLane {
   Blob blob = 1;
+}
+
+message VideoLane {
+  VideoFrame frame = 1;
 }

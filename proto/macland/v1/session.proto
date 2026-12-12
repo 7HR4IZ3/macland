@@ -5,6 +5,8 @@ syntax = "proto3";
 
 package macland.v1;
 
+import "macland/v1/window.proto";
+
 option java_package = "dev.macland.proto.v1";
 option swift_prefix = "ML";
 
@@ -25,7 +27,7 @@ enum Capability {
   CAPABILITY_IMAGE_PNG = 4;
   CAPABILITY_TEXT_EDITS = 5;      // D13
   CAPABILITY_INPUT_MODE = 6;      // headset input mode (D67)
-  CAPABILITY_VIDEO = 7;           // WebRTC path (D36), later
+  CAPABILITY_VIDEO = 7;           // window pixels on the video lane (D138); codecs in Hello.video_codecs
 }
 
 message WindowRev {
@@ -49,6 +51,8 @@ message Hello {                    // phone → Mac
   Pairing pair = 10;
   uint64 auth_time_ms = 11;        // Unix ms, part of what's signed; the host allows ±5 minutes
   bytes auth_signature = 12;       // ECDSA P-256 / SHA-256 (DER) over DeviceAuth.message()
+
+  repeated VideoCodec video_codecs = 13;  // decodable, preferred first (D138)
 }
 
 // First connection after scanning the pairing QR (D79). Sent over TLS with the host certificate
